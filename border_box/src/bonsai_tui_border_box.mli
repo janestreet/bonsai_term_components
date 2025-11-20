@@ -15,8 +15,7 @@ module Line_type : sig
                        ╭──────╮
       Rounded_corners: │hello!│
                        ╰──────╯
-
-  v} *)
+     v} *)
   type t =
     | Thin
     | Thick

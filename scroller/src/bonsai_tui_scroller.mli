@@ -24,12 +24,8 @@ type t =
   * stuck_to_bottom:bool
 (* [less_keybindings] will provide "less-like" keybindings. The keybindings are:
 
-   [ up arrow ] or [ k ] -> Up
-   [ down arrow ] or [ j ] -> Down
-   [ d ] or [ ctrl + d ] -> Down_half_screen
-   [ u ] or [ ctrl + u ] -> Up_half_screen
-   [ gg ] -> Top
-   [ G ] -> Bottom *)
+   [ up arrow ] or [ k ] -> Up [ down arrow ] or [ j ] -> Down [ d ] or [ ctrl + d ] ->
+   Down_half_screen [ u ] or [ ctrl + u ] -> Up_half_screen [ gg ] -> Top [ G ] -> Bottom *)
 
 (** [component ~dimensions view], will make a region of size [dimensions] containing
     [view]. If [view] is vertically bigger than [dimensions.height] then the region will

@@ -104,7 +104,8 @@ let wrap_text ~text ~max_width : ([ `Not_wrapped | `Wrapped ] * string) list =
       let rec wrap_chars ~chars ~current_line ~current_width ~acc =
         match chars with
         | [] ->
-          (* Always include the current line, even if empty (though it shouldn't be empty here) *)
+          (* Always include the current line, even if empty (though it shouldn't be empty
+             here) *)
           List.rev (current_line :: acc)
         | char :: rest ->
           let char_width = Int.min maximum_character_size (View.uchar_tty_width char) in
@@ -118,7 +119,8 @@ let wrap_text ~text ~max_width : ([ `Not_wrapped | `Wrapped ] * string) list =
               ~acc
           else if String.is_empty current_line
           then
-            (* Character is too wide for the line, but we must include it to avoid infinite loop *)
+            (* Character is too wide for the line, but we must include it to avoid
+               infinite loop *)
             wrap_chars
               ~chars:rest
               ~current_line:char_str
@@ -649,6 +651,9 @@ module Vim = struct
         | Insert, Key_press { key = ASCII 'W'; mods = [ Ctrl ] } ->
           send_action Delete_prev_word;
           model
+        | Insert, Key_press { key = Backspace; mods = [ Ctrl ] } ->
+          send_action Delete_prev_word;
+          model
         (* Normal mode handling *)
         | Normal, Key_press { key = ASCII c; mods = [] } ->
           (match command_state, c with
@@ -940,17 +945,20 @@ module Buffer_and_apply_paste_events_in_bulk = struct
             Bonsai.Apply_action_context.schedule_event context (send_actions actions)
         in
         let commit_paste_buffer ~paste_buffer =
-          let actions =
-            Reversed_list.rev_map paste_buffer ~f:(function
-              | `Char c -> Action.Insert (Char.to_string c)
-              | `Uchar uchar -> Action.Insert (Uchar.Utf8.to_string uchar)
-              | `Newline -> Newline)
+          (* Combine all paste events into a single string to create only one undo
+             checkpoint. This makes undo undo the entire paste operation atomically. *)
+          let combined_string =
+            paste_buffer
+            |> Reversed_list.rev
+            |> List.map ~f:(function
+              | `Char c -> Char.to_string c
+              | `Uchar uchar -> Uchar.Utf8.to_string uchar
+              | `Newline -> "\n")
+            |> String.concat ~sep:""
           in
-          match actions with
-          | [] -> ()
-          | hd :: tl ->
-            let actions = Nonempty_list.create hd tl in
-            send_actions actions
+          match combined_string with
+          | "" -> ()
+          | s -> send_actions [ Action.Insert s ]
         in
         let paste_buffer =
           match model.inside_of_paste with

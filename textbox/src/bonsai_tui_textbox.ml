@@ -35,9 +35,9 @@ let component
           then model
           else String.sub ~pos:0 ~len:(String.length model - 1) model
         | Char char ->
-          (* NOTE: This is O(n^2) which is sad... I can't think of anything
-             better for now... maybe a reversed list or maybe even a rope
-             could be better, but way more complex... *)
+          (* NOTE: This is O(n^2) which is sad... I can't think of anything better for
+             now... maybe a reversed list or maybe even a rope could be better, but way
+             more complex... *)
           model ^ Char.to_string char
         | Uchar uchar ->
           (* NOTE: This is O(n^2) and also sad... *)

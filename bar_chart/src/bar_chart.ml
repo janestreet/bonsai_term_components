@@ -126,8 +126,8 @@ module Y_range = struct
 end
 
 let title_view title ~max_width ~text_color ~border_color =
-  (* awkward special casing for one line titles to make it so that the border box does
-     not stretch the whole width if the title is skinnier than that. *)
+  (* awkward special casing for one line titles to make it so that the border box does not
+     stretch the whole width if the title is skinnier than that. *)
   if String.length title <= max_width
   then
     View.text ~attrs:(get_fg_attr text_color) title

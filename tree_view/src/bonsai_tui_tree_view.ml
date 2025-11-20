@@ -47,8 +47,8 @@ let render ?(layout_attrs = []) t =
     (* Chop the first n lines out of the expectree output *)
     let first_n, rest = List.split_n lines n in
     let layout =
-      (* For each line of text in this chunk of expectree output, 
-         create a text view and vcat them all together. *)
+      (* For each line of text in this chunk of expectree output, create a text view and
+         vcat them all together. *)
       List.map first_n ~f:(fun text ->
         text
         |> String.chop_suffix_if_exists ~suffix:placeholder_text
@@ -78,8 +78,8 @@ let render ?(layout_attrs = []) t =
       in
       View.vcat child_views, lines
   in
-  (* First, render the expectree with dummy text inside all of the nodes
-     (the dummy text must have the same height as the input view) *)
+  (* First, render the expectree with dummy text inside all of the nodes (the dummy text
+     must have the same height as the input view) *)
   let as_string = Expectree.to_string (to_expectree t) in
   let view, _ = loop (String.split ~on:'\n' as_string) t in
   view

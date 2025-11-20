@@ -75,9 +75,8 @@ let apply_action
        let offset =
          match action with
          | Action.Public_action (Scroll_to { bottom; top }) ->
-           (* NOTE: I am unsure if defaulting to always scrolling to the top
-           when the element is bigger than the viewport is totally
-           correct... *)
+           (* NOTE: I am unsure if defaulting to always scrolling to the top when the
+              element is bigger than the viewport is totally correct... *)
            let min_visible = offset in
            let max_visible = offset + height - 1 in
            if bottom <= max_visible && top >= min_visible
@@ -186,8 +185,8 @@ let component ?(default_stuck_to_bottom = false) ~dimensions view (local_ graph)
     then content_height - dimensions.Dimensions.height
     else offset_state
   in
-  (* Keep the internal offset up to date so that scrolling _out_ of a sticky state 
-     still works. *)
+  (* Keep the internal offset up to date so that scrolling _out_ of a sticky state still
+     works. *)
   Bonsai.Edge.on_change
     ~equal:[%equal: int * int]
     (Bonsai.both offset_state offset)

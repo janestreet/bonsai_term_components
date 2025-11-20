@@ -1,7 +1,7 @@
 open! Core
 open Bonsai_term
-(* This module is an NCDU-like UI for a generic weighted tree.
-   It visualizes a tree where each node in the tree has its own "weight".
+(* This module is an NCDU-like UI for a generic weighted tree. It visualizes a tree where
+   each node in the tree has its own "weight".
 
    Here is an example visualization of this component:
 

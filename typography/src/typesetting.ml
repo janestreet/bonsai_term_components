@@ -154,13 +154,13 @@ let chunkenize : 'attr Mutable_segment.t list -> 'attr Chunk.t list =
   Vec.to_list out
 ;;
 
-(* [typeset_line] will "typeset" https://en.wikipedia.org/wiki/Typesetting the text. It will
-   break up your text attempting to do "word wrapping" so that each line fits in max_width
-   so that the output lines fit within max_width.
+(* [typeset_line] will "typeset" https://en.wikipedia.org/wiki/Typesetting the text. It
+   will break up your text attempting to do "word wrapping" so that each line fits in
+   max_width so that the output lines fit within max_width.
 
-   It is important to note that only the "visual" part of the line will be <= max_width. 
-   If a line has trailing whitespace, that whitespace can exceed [max_width] as long as the
-   "visual" width is <= max_width.
+   It is important to note that only the "visual" part of the line will be <= max_width.
+   If a line has trailing whitespace, that whitespace can exceed [max_width] as long as
+   the "visual" width is <= max_width.
 
    [max_width] is treated as [Int.max 5 max_width] so that the weird unicode characters
    don't get weirder. e.g. some unicode characters can take up 2 chars though this
@@ -248,7 +248,8 @@ let typeset_line ~max_width (line : 'attr Text.t list) : 'attr Text.t list list 
     List.iter chunks ~f:(fun chunk ->
       let chunk_total_width = chunk.Chunk.total_width in
       let chunk_visual_width = chunk.Chunk.visual_width in
-      (* Check if chunk fits using visual width for current line + total width for new chunk *)
+      (* Check if chunk fits using visual width for current line + total width for new
+         chunk *)
       let would_fit_on_current_line =
         if !current_line_width = 0
         then chunk_total_width <= max_width
