@@ -2,7 +2,7 @@ open! Core
 open Bonsai_term
 open Bonsai
 
-(** This library contains hard-coded constants for Catpuccin colors:
+(** This library contains hard-coded constants for Catppuccin colors:
     https://github.com/catppuccin/catppuccin *)
 
 type t =

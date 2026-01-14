@@ -209,7 +209,7 @@ module Flavor = struct
 end
 
 let variable =
-  Bonsai.Dynamic_scope.create ~name:"catpuccin-flavor" ~fallback:Flavor.Mocha ()
+  Bonsai.Dynamic_scope.create ~name:"catppuccin-flavor" ~fallback:Flavor.Mocha ()
 ;;
 
 let color' c (local_ graph) =
