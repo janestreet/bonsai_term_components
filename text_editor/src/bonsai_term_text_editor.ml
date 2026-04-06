@@ -568,10 +568,13 @@ let component ?match_word ?undo_size ~text_attrs ~width ~max_height (local_ grap
 ;;
 
 let default_keybindings_handler
-  : (Action.t Nonempty_list.t -> unit Effect.t) -> Event.t -> unit Effect.t
+  :  (Action.t Nonempty_list.t -> unit Effect.t) -> Event.t
+  -> Captured_or_ignored.t Effect.t
   =
   fun send_actions ->
-  let send_action action = send_actions [ action ] in
+  let send_action ~(here : [%call_pos]) action =
+    Captured_or_ignored.capture ~here (send_actions [ action ])
+  in
   let handler (event : Event.t) =
     match event with
     | Key_press { key = ASCII c; mods = [] } -> send_action (Insert (Char.to_string c))
@@ -595,12 +598,14 @@ let default_keybindings_handler
     | Key_press { key = Arrow `Up; mods = [] } -> send_action Prev_line
     | Key_press { key = Arrow `Down; mods = [] } -> send_action Next_line
     | Key_press { key = Enter; mods = [] } -> send_action Newline
+    | Key_press { key = ASCII ('A' | 'a'); mods = [ Ctrl ] } -> send_action Goto_bol
+    | Key_press { key = ASCII ('E' | 'e'); mods = [ Ctrl ] } -> send_action Goto_eol
     | Key_press { key = ASCII 'U'; mods = [ Ctrl ] } -> send_action Delete_prev_line
     | Key_press { key = ASCII 'Z'; mods = [ Ctrl ] } -> send_action Undo
     | Key_press { key = Home; mods = [] } -> send_action Goto_bol
     | Key_press { key = End; mods = [] } -> send_action Goto_eol
     | Key_press { key = Delete; mods = [] } -> send_action Delete_next_char
-    | _ -> Effect.Ignore
+    | _ -> Captured_or_ignored.ignore
   in
   handler
 ;;
@@ -628,7 +633,7 @@ module Vim = struct
   end
 
   type t =
-    { handler : (Event.t -> unit Effect.t) Bonsai.t
+    { handler : (Event.t -> Captured_or_ignored.t Effect.t) Bonsai.t
     ; mode : Mode.t Bonsai.t
     }
 
@@ -643,11 +648,12 @@ module Vim = struct
       type t = { send_action : Action.t -> unit Effect.t }
     end
 
-    let apply_action
+    let recv
       context
       (input : Input.t Bonsai.Computation_status.t)
       (model : t)
       (event : Event.t)
+      : t * Captured_or_ignored.t
       =
       let send_action action =
         Bonsai.Apply_action_context.schedule_event
@@ -656,226 +662,230 @@ module Vim = struct
            | Inactive -> Effect.Ignore
            | Active { send_action } -> send_action action)
       in
-      let model =
-        let%tydi { mode; command_state; last_yank_type } = model in
-        match mode, event with
-        (* Insert mode handling *)
-        | Insert, Key_press { key = Escape; mods = [] } ->
-          (* NOTE: This is not intuitive, but repeatedly pressing [esc,i,esc,i,esc,i] will
-             gradually move your cursor backwards because pressing [esc] will put you into
-             normal mode, but _also_ move your cursor backwards! *)
-          send_action Prev_char_in_line;
-          { mode = Normal; command_state = None; last_yank_type }
-        | Insert, Key_press { key = ASCII c; mods = [] } ->
-          send_action (Insert (Char.to_string c));
-          model
-        | Insert, Key_press { key = Uchar c; mods = [] } ->
-          send_action (Insert (Uchar.Utf8.to_string c));
-          model
-        | Insert, Key_press { key = Backspace; mods = [] } ->
-          send_action Delete_prev_char;
-          model
-        | Insert, Key_press { key = Enter; mods = [] } ->
-          send_action Newline;
-          model
-        | Insert, Key_press { key = ASCII 'U'; mods = [ Ctrl ] } ->
-          send_action Delete_prev_line;
-          model
-        | Insert, Key_press { key = ASCII 'W'; mods = [ Ctrl ] } ->
-          send_action Delete_prev_word;
-          model
-        | Insert, Key_press { key = Backspace; mods = [ Ctrl ] } ->
-          send_action Delete_prev_word;
-          model
-        (* Normal mode handling *)
-        | Normal, Key_press { key = ASCII c; mods = [] } ->
-          (match command_state, c with
-           (* Movement commands *)
-           | None, 'h' ->
-             send_action Prev_char;
-             model
-           | None, 'j' ->
-             send_action Next_line;
-             model
-           | None, 'k' ->
-             send_action Prev_line;
-             model
-           | None, 'l' ->
-             send_action Next_char;
-             model
-           | None, 'w' ->
-             send_action Next_word;
-             model
-           | None, 'b' ->
-             send_action Prev_word;
-             model
-           | None, '0' ->
-             send_action Goto_bol;
-             model
-           | None, '$' ->
-             send_action Goto_eol;
-             model
-           | None, 'G' ->
-             send_action Goto_eot;
-             model
-           (* Mode switching *)
-           | None, 'i' -> { model with mode = Insert }
-           | None, 'I' ->
-             send_action Goto_bol;
-             { model with mode = Insert }
-           | None, 'a' ->
-             send_action Next_char;
-             { model with mode = Insert }
-           | None, 'A' ->
-             send_action Goto_eol;
-             { model with mode = Insert }
-           | None, 'o' ->
-             send_action Goto_eol;
-             send_action Newline;
-             { model with mode = Insert }
-           | None, 'S' ->
-             send_action Goto_bol;
-             send_action Kill_next_line;
-             { mode = Insert; command_state = None; last_yank_type = Line }
-           | None, 'D' ->
-             send_action Kill_next_line;
-             { model with last_yank_type = Char }
-           | None, 'C' ->
-             send_action Kill_next_line;
-             { mode = Insert; command_state = None; last_yank_type = Char }
-           | None, 'O' ->
-             send_action Goto_bol;
-             send_action (Insert "\n");
-             send_action Prev_line;
-             { model with mode = Insert }
-           (* Single character commands *)
-           | None, 'x' ->
-             send_action Kill_next_char;
-             { model with last_yank_type = Char }
-           | None, 'X' ->
-             send_action Delete_prev_char;
-             model
-           | None, 's' ->
-             send_action Delete_next_char;
-             { model with mode = Insert }
-           | None, 'u' ->
-             send_action Undo;
-             model
-           | None, 'p' ->
-             (match last_yank_type with
-              | Line ->
-                (* line-wise paste below current line *)
-                send_action Goto_eol;
-                send_action Newline;
-                send_action Yank
-              | Char ->
-                (* character-wise paste after cursor, cursor on last char of pasted text *)
-                send_action Next_char;
-                send_action Yank;
-                send_action Prev_char);
-             model
-           | None, 'P' ->
-             (match last_yank_type with
-              | Line ->
-                (* line-wise paste above current line *)
-                send_action Goto_bol;
-                send_action Yank
-              | Char ->
-                (* character-wise paste at cursor, cursor on last char of pasted text *)
-                send_action Yank;
-                send_action Prev_char);
-             model
-           (* Multi-character commands - first char *)
-           | None, 'd' -> { model with command_state = Waiting_for_second_char 'd' }
-           | None, 'c' -> { model with command_state = Waiting_for_second_char 'c' }
-           | None, 'y' -> { model with command_state = Waiting_for_second_char 'y' }
-           | None, 'g' -> { model with command_state = Waiting_for_second_char 'g' }
-           | None, 'r' -> { model with command_state = Waiting_for_second_char 'r' }
-           (* Multi-character commands - second char *)
-           | Waiting_for_second_char 'd', 'd' ->
-             send_action Goto_bol;
-             send_action Kill_next_line;
-             { mode = Normal; command_state = None; last_yank_type = Line }
-           | Waiting_for_second_char 'd', 'b' ->
-             send_action Kill_prev_word;
-             { mode = Normal; command_state = None; last_yank_type = Char }
-           | Waiting_for_second_char 'd', '0' ->
-             send_action Kill_prev_line;
-             { mode = Normal; command_state = None; last_yank_type = Char }
-           | Waiting_for_second_char 'd', '$' ->
-             send_action Kill_next_line;
-             { mode = Normal; command_state = None; last_yank_type = Char }
-           | Waiting_for_second_char 'd', 'w' ->
-             send_action Kill_next_word;
-             { model with command_state = None }
-           | Waiting_for_second_char 'c', 'e' ->
-             send_action Kill_next_word;
-             { mode = Insert; command_state = None; last_yank_type = Line }
-           | Waiting_for_second_char 'c', 'w' ->
-             send_action Kill_next_word;
-             { mode = Insert; command_state = None; last_yank_type = Char }
-           | Waiting_for_second_char 'c', 'b' ->
-             send_action Kill_prev_word;
-             { mode = Insert; command_state = None; last_yank_type = Char }
-           | Waiting_for_second_char 'c', 'c' ->
-             send_action Goto_bol;
-             send_action Kill_next_line;
-             { mode = Insert; command_state = None; last_yank_type = Line }
-           | Waiting_for_second_char 'g', 'g' ->
-             send_action Goto_bot;
-             { model with command_state = None }
-           | Waiting_for_second_char 'r', c ->
-             send_action (Replace_char (Char.to_string c));
-             { model with command_state = None }
-           (* Cancel multi-character command on any other key *)
-           | Waiting_for_second_char _, _ -> { model with command_state = None }
-           | None, _ -> model)
-        (* Handle arrow keys in both modes *)
-        | Insert, Key_press { key = Arrow `Left; mods = [] } ->
-          send_action Prev_char;
-          model
-        | Insert, Key_press { key = Arrow `Right; mods = [] } ->
-          send_action Next_char;
-          model
-        | Insert, Key_press { key = Arrow `Up; mods = [] } ->
-          send_action Prev_line;
-          model
-        | Insert, Key_press { key = Arrow `Down; mods = [] } ->
-          send_action Next_line;
-          model
-        (* Ctrl+Arrow for word movement in insert mode *)
-        | Insert, Key_press { key = Arrow `Left; mods = [ Ctrl ] } ->
-          send_action Prev_word;
-          model
-        | Insert, Key_press { key = Arrow `Right; mods = [ Ctrl ] } ->
-          send_action Next_word;
-          model
-        | Normal, Key_press { key = Arrow `Left; mods = [] } ->
-          send_action Prev_char;
-          model
-        | Normal, Key_press { key = Arrow `Right; mods = [] } ->
-          send_action Next_char;
-          model
-        | Normal, Key_press { key = Arrow `Up; mods = [] } ->
-          send_action Prev_line;
-          model
-        | Normal, Key_press { key = Arrow `Down; mods = [] } ->
-          send_action Next_line;
-          model
-        | Normal, Key_press { key = Escape; mods = [] } ->
-          { model with command_state = None }
-        | (Normal | Insert), Key_press { key = Home; mods = [] } ->
-          send_action Goto_bol;
-          { model with command_state = None }
-        | (Normal | Insert), Key_press { key = End; mods = [] } ->
-          send_action Goto_eol;
-          { model with command_state = None }
-        | (Normal | Insert), Key_press { key = Delete; mods = [] } ->
-          send_action Delete_next_char;
-          { model with command_state = None }
-        | _, _ -> model
-      in
-      model
+      let captured model = model, Captured_or_ignored.captured () in
+      let ignored model = model, Captured_or_ignored.ignored in
+      let%tydi { mode; command_state; last_yank_type } = model in
+      match mode, event with
+      (* Insert mode handling *)
+      | Insert, Key_press { key = Escape; mods = [] } ->
+        (* NOTE: This is not intuitive, but repeatedly pressing [esc,i,esc,i,esc,i] will
+           gradually move your cursor backwards because pressing [esc] will put you into
+           normal mode, but _also_ move your cursor backwards! *)
+        send_action Prev_char_in_line;
+        captured { mode = Normal; command_state = None; last_yank_type }
+      | Insert, Key_press { key = ASCII c; mods = [] } ->
+        send_action (Insert (Char.to_string c));
+        captured model
+      | Insert, Key_press { key = Uchar c; mods = [] } ->
+        send_action (Insert (Uchar.Utf8.to_string c));
+        captured model
+      | Insert, Key_press { key = Backspace; mods = [] } ->
+        send_action Delete_prev_char;
+        captured model
+      | Insert, Key_press { key = Enter; mods = [] } ->
+        send_action Newline;
+        captured model
+      | Insert, Key_press { key = ASCII 'U'; mods = [ Ctrl ] } ->
+        send_action Delete_prev_line;
+        captured model
+      | Insert, Key_press { key = ASCII 'W'; mods = [ Ctrl ] } ->
+        send_action Delete_prev_word;
+        captured model
+      | Insert, Key_press { key = Backspace; mods = [ Ctrl ] } ->
+        send_action Delete_prev_word;
+        captured model
+      (* Normal mode handling *)
+      | Normal, Key_press { key = ASCII c; mods = [] } ->
+        (match command_state, c with
+         (* Movement commands *)
+         | None, 'h' ->
+           send_action Prev_char;
+           captured model
+         | None, 'j' ->
+           send_action Next_line;
+           captured model
+         | None, 'k' ->
+           send_action Prev_line;
+           captured model
+         | None, 'l' ->
+           send_action Next_char;
+           captured model
+         | None, 'w' ->
+           send_action Next_word;
+           captured model
+         | None, 'b' ->
+           send_action Prev_word;
+           captured model
+         | None, '0' ->
+           send_action Goto_bol;
+           captured model
+         | None, '$' ->
+           send_action Goto_eol;
+           captured model
+         | None, 'G' ->
+           send_action Goto_eot;
+           captured model
+         (* Mode switching *)
+         | None, 'i' -> captured { model with mode = Insert }
+         | None, 'I' ->
+           send_action Goto_bol;
+           captured { model with mode = Insert }
+         | None, 'a' ->
+           send_action Next_char;
+           captured { model with mode = Insert }
+         | None, 'A' ->
+           send_action Goto_eol;
+           captured { model with mode = Insert }
+         | None, 'o' ->
+           send_action Goto_eol;
+           send_action Newline;
+           captured { model with mode = Insert }
+         | None, 'S' ->
+           send_action Goto_bol;
+           send_action Kill_next_line;
+           captured { mode = Insert; command_state = None; last_yank_type = Line }
+         | None, 'D' ->
+           send_action Kill_next_line;
+           captured { model with last_yank_type = Char }
+         | None, 'C' ->
+           send_action Kill_next_line;
+           captured { mode = Insert; command_state = None; last_yank_type = Char }
+         | None, 'O' ->
+           send_action Goto_bol;
+           send_action (Insert "\n");
+           send_action Prev_line;
+           captured { model with mode = Insert }
+         (* Single character commands *)
+         | None, 'x' ->
+           send_action Kill_next_char;
+           captured { model with last_yank_type = Char }
+         | None, 'X' ->
+           send_action Delete_prev_char;
+           captured model
+         | None, 's' ->
+           send_action Delete_next_char;
+           captured { model with mode = Insert }
+         | None, 'u' ->
+           send_action Undo;
+           captured model
+         | None, 'p' ->
+           (match last_yank_type with
+            | Line ->
+              (* line-wise paste below current line *)
+              send_action Goto_eol;
+              send_action Newline;
+              send_action Yank
+            | Char ->
+              (* character-wise paste after cursor, cursor on last char of pasted text *)
+              send_action Next_char;
+              send_action Yank;
+              send_action Prev_char);
+           captured model
+         | None, 'P' ->
+           (match last_yank_type with
+            | Line ->
+              (* line-wise paste above current line *)
+              send_action Goto_bol;
+              send_action Yank
+            | Char ->
+              (* character-wise paste at cursor, cursor on last char of pasted text *)
+              send_action Yank;
+              send_action Prev_char);
+           captured model
+         (* Multi-character commands - first char *)
+         | None, 'd' ->
+           captured { model with command_state = Waiting_for_second_char 'd' }
+         | None, 'c' ->
+           captured { model with command_state = Waiting_for_second_char 'c' }
+         | None, 'y' ->
+           captured { model with command_state = Waiting_for_second_char 'y' }
+         | None, 'g' ->
+           captured { model with command_state = Waiting_for_second_char 'g' }
+         | None, 'r' ->
+           captured { model with command_state = Waiting_for_second_char 'r' }
+         (* Multi-character commands - second char *)
+         | Waiting_for_second_char 'd', 'd' ->
+           send_action Goto_bol;
+           send_action Kill_next_line;
+           captured { mode = Normal; command_state = None; last_yank_type = Line }
+         | Waiting_for_second_char 'd', 'b' ->
+           send_action Kill_prev_word;
+           captured { mode = Normal; command_state = None; last_yank_type = Char }
+         | Waiting_for_second_char 'd', '0' ->
+           send_action Kill_prev_line;
+           captured { mode = Normal; command_state = None; last_yank_type = Char }
+         | Waiting_for_second_char 'd', '$' ->
+           send_action Kill_next_line;
+           captured { mode = Normal; command_state = None; last_yank_type = Char }
+         | Waiting_for_second_char 'd', 'w' ->
+           send_action Kill_next_word;
+           captured { model with command_state = None }
+         | Waiting_for_second_char 'c', 'e' ->
+           send_action Kill_next_word;
+           captured { mode = Insert; command_state = None; last_yank_type = Line }
+         | Waiting_for_second_char 'c', 'w' ->
+           send_action Kill_next_word;
+           captured { mode = Insert; command_state = None; last_yank_type = Char }
+         | Waiting_for_second_char 'c', 'b' ->
+           send_action Kill_prev_word;
+           captured { mode = Insert; command_state = None; last_yank_type = Char }
+         | Waiting_for_second_char 'c', 'c' ->
+           send_action Goto_bol;
+           send_action Kill_next_line;
+           captured { mode = Insert; command_state = None; last_yank_type = Line }
+         | Waiting_for_second_char 'g', 'g' ->
+           send_action Goto_bot;
+           captured { model with command_state = None }
+         | Waiting_for_second_char 'r', c ->
+           send_action (Replace_char (Char.to_string c));
+           captured { model with command_state = None }
+         (* Cancel multi-character command on any other key *)
+         | Waiting_for_second_char _, _ -> captured { model with command_state = None }
+         | None, _ -> ignored model)
+      (* Handle arrow keys in both modes *)
+      | Insert, Key_press { key = Arrow `Left; mods = [] } ->
+        send_action Prev_char;
+        captured model
+      | Insert, Key_press { key = Arrow `Right; mods = [] } ->
+        send_action Next_char;
+        captured model
+      | Insert, Key_press { key = Arrow `Up; mods = [] } ->
+        send_action Prev_line;
+        captured model
+      | Insert, Key_press { key = Arrow `Down; mods = [] } ->
+        send_action Next_line;
+        captured model
+      (* Ctrl+Arrow for word movement in insert mode *)
+      | Insert, Key_press { key = Arrow `Left; mods = [ Ctrl ] } ->
+        send_action Prev_word;
+        captured model
+      | Insert, Key_press { key = Arrow `Right; mods = [ Ctrl ] } ->
+        send_action Next_word;
+        captured model
+      | Normal, Key_press { key = Arrow `Left; mods = [] } ->
+        send_action Prev_char;
+        captured model
+      | Normal, Key_press { key = Arrow `Right; mods = [] } ->
+        send_action Next_char;
+        captured model
+      | Normal, Key_press { key = Arrow `Up; mods = [] } ->
+        send_action Prev_line;
+        captured model
+      | Normal, Key_press { key = Arrow `Down; mods = [] } ->
+        send_action Next_line;
+        captured model
+      | Normal, Key_press { key = Escape; mods = [] } ->
+        captured { model with command_state = None }
+      | (Normal | Insert), Key_press { key = Home; mods = [] } ->
+        send_action Goto_bol;
+        captured { model with command_state = None }
+      | (Normal | Insert), Key_press { key = End; mods = [] } ->
+        send_action Goto_eol;
+        captured { model with command_state = None }
+      | (Normal | Insert), Key_press { key = Delete; mods = [] } ->
+        send_action Delete_next_char;
+        captured { model with command_state = None }
+      | _, _ -> ignored model
     ;;
   end
 
@@ -889,15 +899,17 @@ module Vim = struct
       fun action -> send_actions [ action ]
     in
     let model, handler =
-      (* NOTE: We intentionally use [state_machine_with_input] to avoid frame gaps when
-         switching modes / performing sequences of keystrokes. It is somewhat important to
-         make this as snappy as we can (within reason). *)
-      Bonsai.state_machine_with_input
+      (* NOTE: We intentionally use [actor_with_input] to avoid frame gaps when switching
+         modes / performing sequences of keystrokes. It is somewhat important to make this
+         as snappy as we can (within reason). The [recv] function returns
+         [Captured_or_ignored.t] directly so that callers know whether the event was
+         handled. *)
+      Bonsai.actor_with_input
         ~default_model:
           { Model.mode = default_mode; command_state = None; last_yank_type = Char }
+        ~recv:Model.recv
         (let%arr send_action in
          { Model.Input.send_action })
-        ~apply_action:Model.apply_action
         graph
     in
     let mode =
@@ -911,11 +923,13 @@ end
 module Emacs = struct
   let emacs_keybindings_handler
     :  (Action.t Nonempty_list.t -> unit Effect.t) Bonsai.t -> local_ Bonsai.graph
-    -> (Event.t -> unit Effect.t) Bonsai.t
+    -> (Event.t -> Captured_or_ignored.t Effect.t) Bonsai.t
     =
     fun send_actions (local_ _graph) ->
     let%arr send_actions in
-    let send_action action = send_actions [ action ] in
+    let send_action ~(here : [%call_pos]) action =
+      Captured_or_ignored.capture ~here (send_actions [ action ])
+    in
     let handler (event : Event.t) =
       match event with
       (* Basic character insertion *)
@@ -945,6 +959,7 @@ module Emacs = struct
       | Key_press { key = Delete; mods = [ Ctrl ] }
       | Key_press { key = ASCII 'd'; mods = [ Meta ] } -> send_action Kill_next_word
       | Key_press { key = ASCII 'W'; mods = [ Ctrl ] }
+      | Key_press { key = Backspace; mods = [ Ctrl ] }
       | Key_press { key = Backspace; mods = [ Meta ] } -> send_action Kill_prev_word
       (* Document navigation *)
       | Key_press { key = ASCII '<'; mods = [ Meta; Shift ] } -> send_action Goto_bot
@@ -964,7 +979,7 @@ module Emacs = struct
       | Key_press { key = Home; mods = [] } -> send_action Goto_bol
       | Key_press { key = End; mods = [] } -> send_action Goto_eol
       | Key_press { key = Delete; mods = [] } -> send_action Delete_next_char
-      | _ -> Effect.Ignore
+      | _ -> Captured_or_ignored.ignore
     in
     handler
   ;;
@@ -978,8 +993,8 @@ module Buffer_and_apply_paste_events_in_bulk = struct
       editor only when it sees that the paste has finished. *)
   let f
     :  send_actions:(Action.t Nonempty_list.t -> unit Effect.t) Bonsai.t
-    -> handler:(Event.t -> unit Effect.t) Bonsai.t -> local_ Bonsai.graph
-    -> (Event.t -> unit Effect.t) Bonsai.t
+    -> handler:(Event.t -> Captured_or_ignored.t Effect.t) Bonsai.t -> local_ Bonsai.graph
+    -> (Event.t -> Captured_or_ignored.t Effect.t) Bonsai.t
     =
     fun ~send_actions ~handler (local_ graph) ->
     let open struct
@@ -993,22 +1008,32 @@ module Buffer_and_apply_paste_events_in_bulk = struct
 
       module Input = struct
         type t =
-          { handler : Event.t -> unit Effect.t
+          { handler : Event.t -> Captured_or_ignored.t Effect.t
           ; send_actions : Action.t Nonempty_list.t -> unit Effect.t
           }
       end
 
-      let apply_action
+      let recv
         context
         (input : Input.t Bonsai.Computation_status.t)
         (model : Model.t)
         (event : Event.t)
+        : Model.t * Captured_or_ignored.t Effect.t
         =
         let[@inline always] forward_event event =
           match input with
-          | Inactive -> ()
+          | Inactive -> Captured_or_ignored.ignore
           | Active { handler; _ } ->
-            Bonsai.Apply_action_context.schedule_event context (handler event)
+            (* We ignore the return value here since we're inside apply_action which
+               doesn't return a value directly. We track the captured status separately. *)
+            Effect.Expert.of_fun ~f:(fun ~callback ~on_exn:_ ->
+              Bonsai.Apply_action_context.schedule_event
+                context
+                (let%bind.Effect (captured_or_ignored : Captured_or_ignored.t) =
+                   handler event
+                 in
+                 callback captured_or_ignored;
+                 Effect.return ()))
         in
         let[@inline always] send_actions actions =
           match input with
@@ -1032,29 +1057,35 @@ module Buffer_and_apply_paste_events_in_bulk = struct
           | "" -> ()
           | s -> send_actions [ Action.Insert s ]
         in
-        let paste_buffer =
+        let paste_buffer, captured_or_ignored =
           match model.inside_of_paste with
           | false ->
-            let () =
+            let captured_or_ignored =
               match event with
-              | Paste _ -> ()
+              | Paste _ -> Effect.return (Captured_or_ignored.captured ())
               | _ -> forward_event event
             in
-            model.paste_buffer
+            (* For non-paste events, the underlying handler determines captured status. We
+               don't have synchronous access to it here, so we conservatively assume
+               Captured when forwarding. This is a limitation of the architecture. *)
+            model.paste_buffer, captured_or_ignored
           | true ->
-            let event =
+            let event, captured_or_ignored =
+              let captured x = x, Effect.return (Captured_or_ignored.captured ()) in
               match event with
-              | Key_press { key = ASCII char; mods = [] } -> Some (`Char char)
-              | Key_press { key = Uchar uchar; mods = [] } -> Some (`Uchar uchar)
-              | Key_press { key = Enter; mods = [] } -> Some `Newline
+              | Key_press { key = ASCII char; mods = [] } -> captured (Some (`Char char))
+              | Key_press { key = Uchar uchar; mods = [] } ->
+                captured (Some (`Uchar uchar))
+              | Key_press { key = Enter; mods = [] } -> captured (Some `Newline)
               | _ ->
                 (* NOTE: we drop all other events that happen inside of a paste. I think
                    this is fine. *)
-                None
+                None, Captured_or_ignored.ignore
             in
-            (match event with
-             | None -> model.paste_buffer
-             | Some event -> event :: model.paste_buffer)
+            ( (match event with
+               | None -> model.paste_buffer
+               | Some event -> event :: model.paste_buffer)
+            , captured_or_ignored )
         in
         let inside_of_paste, paste_buffer =
           match event with
@@ -1064,18 +1095,19 @@ module Buffer_and_apply_paste_events_in_bulk = struct
             false, Reversed_list.[]
           | _ -> model.inside_of_paste, paste_buffer
         in
-        { Model.inside_of_paste; paste_buffer }
+        { Model.inside_of_paste; paste_buffer }, captured_or_ignored
       ;;
     end in
     let _model, inject =
-      Bonsai.state_machine_with_input
+      Bonsai.actor_with_input
         ~default_model:{ Model.inside_of_paste = false; paste_buffer = [] }
-        ~apply_action
+        ~recv
         (let%arr send_actions and handler in
          { Input.send_actions; handler })
         graph
     in
-    inject
+    let%arr inject in
+    fun event -> Effect.join (inject event)
   ;;
 end
 

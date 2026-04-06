@@ -3,9 +3,12 @@ open Bonsai_term
 
 (** This is a tiny library that implements [on_click] handlers in bonsai_term.
 
-    There is __no__ event bubbling, so when there are on_clicks attached on parent-child
-    overlapping elements which handler will execute will be undefined behavior. Please
-    only attach these to children-most, non-overlapping views. *)
+    There is __no__ event bubbling.
+
+    If multiple [on_click] handlers overlap at the click position, the handler associated
+    with the topmost (paint-order) view will execute.
+
+    It's still recommended to attach these to children-most, non-overlapping views. *)
 
 (** [on_click ~on_click view] will trigger [on_click] if there are consecutive Left ->
     Release mouse events on [view].
@@ -29,7 +32,7 @@ val add_click_handler
 
     {[
       let ~view, ~handler = ... in
-      let handler = Bonsai_tui_click_handler.handler ~view ~handler graph in
+      let handler = Bonsai_term_click_handler.handler ~view ~handler graph in
       ~view, ~handler
     ]} *)
 val handler

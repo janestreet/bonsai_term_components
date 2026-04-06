@@ -9,7 +9,7 @@ type 'a t =
 (** Composes a tree of views into a single view *)
 val render : ?layout_attrs:Attr.t list -> View.t t -> View.t
 
-(** Converts an expectree tree into a [Bonsai_tui_tree_view.t] tree *)
+(** Converts an expectree tree into a [Bonsai_term_tree_view.t] tree *)
 val of_expectree : Expectree.t -> string t
 
 (** Like [of_expectree] but it will convert the strings into [View.t] by using

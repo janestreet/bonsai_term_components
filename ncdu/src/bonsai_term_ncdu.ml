@@ -16,7 +16,7 @@ module type Key = sig
   include Comparable.S_plain with type t := t
 
   val to_string_hum : t -> string
-  val catppuccin_color : t -> Bonsai_tui_catppuccin.t option
+  val catppuccin_color : t -> Bonsai_term_catppuccin.t option
 end
 
 module type Size = sig
@@ -37,13 +37,13 @@ module Make (Key : Key) (Size : Size) = struct
       }
   end
 
-  let bg = Bonsai_tui_catppuccin.Crust
+  let bg = Bonsai_term_catppuccin.Crust
 
   let render_instruction key action (local_ graph) =
-    let%arr flavor = Bonsai_tui_catppuccin.flavor graph in
-    let text = Bonsai_tui_catppuccin.color ~flavor Text in
-    let subtext = Bonsai_tui_catppuccin.color ~flavor Subtext0 in
-    let crust = Bonsai_tui_catppuccin.color ~flavor bg in
+    let%arr flavor = Bonsai_term_catppuccin.flavor graph in
+    let text = Bonsai_term_catppuccin.color ~flavor Text in
+    let subtext = Bonsai_term_catppuccin.color ~flavor Subtext0 in
+    let crust = Bonsai_term_catppuccin.color ~flavor bg in
     View.hcat
       [ View.text ~attrs:[ Attr.bold; Attr.fg text; Attr.bg crust ] key
       ; View.text ~attrs:[ Attr.bg crust ] " "
@@ -72,8 +72,8 @@ module Make (Key : Key) (Size : Size) = struct
     let instructions = instructions ~navigation graph in
     let%arr instructions
     and text = Text.component graph
-    and flavor = Bonsai_tui_catppuccin.flavor graph in
-    let mauve = Bonsai_tui_catppuccin.color ~flavor Mauve in
+    and flavor = Bonsai_term_catppuccin.flavor graph in
+    let mauve = Bonsai_term_catppuccin.color ~flavor Mauve in
     View.hcat
       [ text ~attrs:[ Attr.fg mauve; Attr.bold ] app_title; text "   "; instructions ]
   ;;
@@ -87,7 +87,7 @@ module Make (Key : Key) (Size : Size) = struct
     let%arr navigation
     and current_size
     and text = Text.component graph
-    and flavor = Bonsai_tui_catppuccin.flavor graph in
+    and flavor = Bonsai_term_catppuccin.flavor graph in
     let maybe_navigation =
       match navigation with
       | [] -> View.none
@@ -100,22 +100,23 @@ module Make (Key : Key) (Size : Size) = struct
           @@ List.map navigation ~f:(fun navigation ->
             let current = Key.to_string_hum navigation in
             text
-              ~attrs:[ Attr.fg (Bonsai_tui_catppuccin.color ~flavor Lavender); Attr.bold ]
+              ~attrs:
+                [ Attr.fg (Bonsai_term_catppuccin.color ~flavor Lavender); Attr.bold ]
               [%string "%{current}"])
         in
         View.hcat
           [ arrow
           ; banner
           ; text
-              ~attrs:[ Attr.fg (Bonsai_tui_catppuccin.color ~flavor Yellow) ]
+              ~attrs:[ Attr.fg (Bonsai_term_catppuccin.color ~flavor Yellow) ]
               [%string " (%{Size.to_string current_size})"]
           ]
     in
     View.hcat
-      [ text ~attrs:[ Attr.fg (Bonsai_tui_catppuccin.color ~flavor Peach) ] tree_name
+      [ text ~attrs:[ Attr.fg (Bonsai_term_catppuccin.color ~flavor Peach) ] tree_name
       ; text " "
       ; text
-          ~attrs:[ Attr.fg (Bonsai_tui_catppuccin.color ~flavor Yellow) ]
+          ~attrs:[ Attr.fg (Bonsai_term_catppuccin.color ~flavor Yellow) ]
           [%string "(%{Size.to_string total_size} total)"]
       ; text " "
       ; maybe_navigation
@@ -123,13 +124,11 @@ module Make (Key : Key) (Size : Size) = struct
   ;;
 
   let backdrop (dimensions : Dimensions.t Bonsai.t) (local_ graph) =
-    let flavor = Bonsai_tui_catppuccin.flavor graph in
+    let flavor = Bonsai_term_catppuccin.flavor graph in
     let%arr { height; width } = dimensions
     and flavor in
-    let bg_color = Bonsai_tui_catppuccin.color ~flavor bg in
-    List.init height ~f:(fun _ ->
-      View.text ~attrs:[ Attr.bg bg_color ] (String.make width ' '))
-    |> View.vcat
+    let bg_color = Bonsai_term_catppuccin.color ~flavor bg in
+    View.rectangle ~attrs:[ Attr.bg bg_color ] ~height ~width ()
   ;;
 
   module Navigation = struct
@@ -218,7 +217,7 @@ module Make (Key : Key) (Size : Size) = struct
         and nodes
         and time_source = Bonsai.Incr.with_clock ~f:Ui_incr.return graph in
         let scroll_into_view ~bottom ~top =
-          inject_scroller (Bonsai_tui_scroller.Action.Scroll_to { top; bottom })
+          inject_scroller (Bonsai_term_scroller.Action.Scroll_to { top; bottom })
         in
         { scroll_into_view
         ; dimensions = viewport_dimensions
@@ -247,7 +246,7 @@ module Make (Key : Key) (Size : Size) = struct
       node.weight.dominated
     in
     let%arr text = Text.component graph
-    and flavor = Bonsai_tui_catppuccin.flavor graph
+    and flavor = Bonsai_term_catppuccin.flavor graph
     and nodes
     and focus
     and max_weight in
@@ -265,7 +264,7 @@ module Make (Key : Key) (Size : Size) = struct
          let maybe_focused =
            if is_focused
            then
-             Attr.many [ Attr.fg (Bonsai_tui_catppuccin.color ~flavor Green); Attr.bold ]
+             Attr.many [ Attr.fg (Bonsai_term_catppuccin.color ~flavor Green); Attr.bold ]
            else Attr.empty
          in
          let name =
@@ -274,7 +273,7 @@ module Make (Key : Key) (Size : Size) = struct
                [ Option.value_map
                    (Key.catppuccin_color node.name)
                    ~default:Attr.empty
-                   ~f:(fun color -> Attr.fg (Bonsai_tui_catppuccin.color ~flavor color))
+                   ~f:(fun color -> Attr.fg (Bonsai_term_catppuccin.color ~flavor color))
                ; maybe_focused
                ]
              (Key.to_string_hum node.name)
@@ -286,7 +285,7 @@ module Make (Key : Key) (Size : Size) = struct
          in
          let prefix =
            text
-             ~attrs:[ Attr.fg (Bonsai_tui_catppuccin.color ~flavor Mauve) ]
+             ~attrs:[ Attr.fg (Bonsai_term_catppuccin.color ~flavor Mauve) ]
              (if is_focused then "> " else "  ")
          in
          let bar =
@@ -306,8 +305,8 @@ module Make (Key : Key) (Size : Size) = struct
                [ (if is_focused
                   then
                     Attr.many
-                      [ Attr.bg (Bonsai_tui_catppuccin.color ~flavor Mauve)
-                      ; Attr.fg (Bonsai_tui_catppuccin.color ~flavor Crust)
+                      [ Attr.bg (Bonsai_term_catppuccin.color ~flavor Mauve)
+                      ; Attr.fg (Bonsai_term_catppuccin.color ~flavor Crust)
                       ]
                   else Attr.empty)
                ]
@@ -359,7 +358,7 @@ module Make (Key : Key) (Size : Size) = struct
         inject_focus Up_half_page
       | Key_press { key = ASCII ('e' | 'E'); mods = [ Ctrl ] } ->
         Effect.all_unit
-          [ inject_scroller Bonsai_tui_scroller.Action.Down; inject_focus Down ]
+          [ inject_scroller Bonsai_term_scroller.Action.Down; inject_focus Down ]
       | Key_press { key = ASCII ('y' | 'Y'); mods = [ Ctrl ] } ->
         Effect.all_unit [ inject_scroller Up; inject_focus Up ]
       | Key_press { key = ASCII 'j'; mods = [] }
@@ -423,13 +422,14 @@ module Make (Key : Key) (Size : Size) = struct
                 bottom_bar ~tree_name ~separator ~navigation ~total_size ~nodes graph
               in
               let ncdu_rows = ncdu_rows ~nodes ~focus graph in
-              let%sub ( ~view:content
-                      , ~inject:inject_scroller
-                      , ~less_keybindings_handler:_
-                      , ~is_at_bottom:_
-                      , ~stuck_to_bottom:_ )
+              let%sub { view = content
+                      ; inject = inject_scroller
+                      ; less_keybindings_handler = _
+                      ; is_at_bottom = _
+                      ; stuck_to_bottom = _
+                      }
                 =
-                Bonsai_tui_scroller.component
+                Bonsai_term_scroller.component
                   ~dimensions:viewport_dimensions
                   ncdu_rows
                   graph

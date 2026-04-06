@@ -17,6 +17,6 @@ type t =
 val empty : t
 
 val catppuccin
-  :  flavor:Bonsai_tui_catppuccin.Flavor.t
-  -> data_color:Bonsai_tui_catppuccin.t
+  :  flavor:Bonsai_term_catppuccin.Flavor.t
+  -> data_color:Bonsai_term_catppuccin.t
   -> t

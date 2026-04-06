@@ -23,6 +23,10 @@ module Text : sig
   val to_string : _ t -> string
 end
 
+module Tty_width : sig
+  val string_width : string -> int
+end
+
 (** [typeset] will "typeset" https://en.wikipedia.org/wiki/Typesetting the text. It will
     break up your text attempting to do "word wrapping" so that each line fits in
     max_width so that the output lines fit within max_width.

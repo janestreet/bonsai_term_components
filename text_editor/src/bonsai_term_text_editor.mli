@@ -1,7 +1,7 @@
 open! Core
 open Bonsai_term
 
-(** [bonsai_tui_text_editor] is a tiny library that provides a tiny text editor.
+(** [bonsai_term_text_editor] is a tiny library that provides a tiny text editor.
 
     - UTF-8 support
     - "Standard" keybindings
@@ -88,7 +88,7 @@ type t = private
   ; get_cursor_position : (View.t -> Position.t option) Bonsai.t
   }
 
-(** [Bonsai_tui_text_editor.component] is a tiny text editor.
+(** [Bonsai_term_text_editor.component] is a tiny text editor.
 
     [match_word] is used to recognize 'words' (some commands operate on words). It must
     returns the end of the matched word if any.
@@ -117,7 +117,7 @@ val component
 val default_keybindings_handler
   :  (Action.t Nonempty_list.t -> unit Effect.t)
   -> Event.t
-  -> unit Effect.t
+  -> Captured_or_ignored.t Effect.t
 
 module Vim : sig
   module Mode : sig
@@ -128,7 +128,7 @@ module Vim : sig
   end
 
   type t = private
-    { handler : (Event.t -> unit Effect.t) Bonsai.t
+    { handler : (Event.t -> Captured_or_ignored.t Effect.t) Bonsai.t
     ; mode : Mode.t Bonsai.t
     }
 
@@ -143,7 +143,7 @@ module Emacs : sig
   val emacs_keybindings_handler
     :  (Action.t Nonempty_list.t -> unit Effect.t) Bonsai.t
     -> local_ Bonsai.graph
-    -> (Event.t -> unit Effect.t) Bonsai.t
+    -> (Event.t -> Captured_or_ignored.t Effect.t) Bonsai.t
 end
 
 module Buffer_and_apply_paste_events_in_bulk : sig
@@ -154,9 +154,9 @@ module Buffer_and_apply_paste_events_in_bulk : sig
       editor only when it sees that the paste has finished. *)
   val f
     :  send_actions:(Action.t Nonempty_list.t -> unit Effect.t) Bonsai.t
-    -> handler:(Event.t -> unit Effect.t) Bonsai.t
+    -> handler:(Event.t -> Captured_or_ignored.t Effect.t) Bonsai.t
     -> local_ Bonsai.graph
-    -> (Event.t -> unit Effect.t) Bonsai.t
+    -> (Event.t -> Captured_or_ignored.t Effect.t) Bonsai.t
 end
 
 module For_testing : sig

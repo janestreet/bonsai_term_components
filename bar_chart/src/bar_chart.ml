@@ -3,11 +3,7 @@ open Bonsai_term
 
 let truncate_text s max_length =
   let utf8_string = String.Utf8.of_string s in
-  let total_width =
-    String.Utf8.fold utf8_string ~init:0 ~f:(fun acc uchar ->
-      let width = View.uchar_tty_width uchar in
-      acc + width)
-  in
+  let total_width = Bonsai_term_typography.Tty_width.string_width s in
   if total_width = 0 || total_width <= max_length
   then s
   else (
@@ -198,28 +194,6 @@ module Y_labels_config = struct
   ;;
 end
 
-let title_view title ~max_width ~text_color ~border_color =
-  (* awkward special casing for one line titles to make it so that the border box does not
-     stretch the whole width if the title is skinnier than that. *)
-  if String.length title <= max_width
-  then
-    View.text ~attrs:(get_fg_attr text_color) title
-    |> Bonsai_tui_border_box.view ~attrs:(get_fg_attr border_color)
-    |> View.center ~within:{ Dimensions.height = 3; width = max_width }
-  else
-    (* center each line rather (as opposed to centering the whole view) *)
-    Bonsai_tui_typography.Text.of_string ~attr:() title
-    |> List.singleton
-    |> List.singleton
-    |> Bonsai_tui_typography.typeset ~max_width
-    |> List.map ~f:(fun line ->
-      List.map line ~f:Bonsai_tui_typography.Text.to_string |> String.concat ~sep:" ")
-    |> List.map ~f:(View.text ~attrs:(get_fg_attr text_color))
-    |> List.map ~f:(View.center ~within:{ Dimensions.height = 1; width = max_width })
-    |> View.vcat
-    |> Bonsai_tui_border_box.view ~attrs:(get_fg_attr text_color)
-;;
-
 let x_labels ~label_color ~bar_width ~bar_padding ~labels =
   let pad_string s =
     (* This is necessary to make sure that the label is shifted to the left is there's no
@@ -241,7 +215,7 @@ let x_labels ~label_color ~bar_width ~bar_padding ~labels =
 ;;
 
 let view
-  ?(theme = Theme.catppuccin ~flavor:Mocha ~data_color:Blue)
+  ?(theme = Theme.catppuccin ~flavor:Bonsai_term_catppuccin.Mocha.flavor ~data_color:Blue)
   ?(y_labels_config = Y_labels_config.Shown_use_reasonable_default)
   ?(show_x_labels = true)
   ?(title = None)
@@ -293,7 +267,7 @@ let view
     if not show_border
     then bars
     else
-      Bonsai_tui_border_box.view
+      Bonsai_term_border_box.view
         ~attrs:(get_fg_attr theme.border)
         ~line_type:Thick
         ~hide_right:true
@@ -315,11 +289,11 @@ let view
     | None -> maybe_with_x_labels
     | Some title ->
       let left_pad = Bool.to_int show_border in
-      let max_width = View.width maybe_with_x_labels - left_pad - 2 in
+      let width = View.width maybe_with_x_labels - left_pad in
       let title_view =
-        title_view
+        Graph_title.view
           title
-          ~max_width
+          ~width
           ~text_color:theme.title
           ~border_color:theme.title_border
         |> View.pad ~l:left_pad

@@ -21,10 +21,7 @@ let component handler (local_ _graph)
   let handler =
     let%arr handler in
     fun (event : Event.t) ->
-      let handler event =
-        let%bind.Effect () = handler event in
-        Effect.return Captured_or_ignored.Captured
-      in
+      let handler event = Captured_or_ignored.capture (handler event) in
       match event with
       | Key_press { key = ASCII 'j'; mods = [] }
       | Key_press { key = Arrow `Down; mods = [] }
@@ -42,7 +39,7 @@ let component handler (local_ _graph)
       | Mouse { kind = Scroll `Up; position = _; mods = [] } -> handler Up
       | Key_press { key = ASCII 'g'; mods = [] } -> handler Top
       | Key_press { key = ASCII 'G'; mods = [] } -> handler Bottom
-      | _ -> Effect.return Captured_or_ignored.Ignored
+      | _ -> Captured_or_ignored.ignore
   in
   handler
 ;;

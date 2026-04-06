@@ -10,21 +10,21 @@ module Region_with_handler = struct
     }
 end
 
-let button_tag : (Bonsai.Path.t, Region_with_handler.t list) View.Tag.t =
+let button_tag : (unit, Region_with_handler.t list) View.Tag.t =
   View.Tag.create
-    (module Bonsai.Path)
+    (module Unit)
     ~transform_regions:(fun (regions_with_handlers : Region_with_handler.t list) f ->
       let%map.List { region; on_click; path } = regions_with_handlers in
       let region = f region in
       { Region_with_handler.region; on_click; path })
-    ~reduce:(fun (a : Region_with_handler.t list) b -> a @ b)
+    ~reduce:(fun (a : Region_with_handler.t list) b -> b @ a)
 ;;
 
 let add_click_handler (local_ graph) =
   let path = Bonsai.path graph in
   let%arr path in
   fun view ~on_click ->
-    View.Tag.mark view ~id:button_tag ~key:path ~f:(fun region ->
+    View.Tag.mark view ~id:button_tag ~key:() ~f:(fun region ->
       [ { Region_with_handler.on_click; region; path } ])
 ;;
 
@@ -52,13 +52,16 @@ module State_machine = struct
 
   let find_region_that_was_clicked_at_position view position =
     let id = button_tag in
-    let keys = View.Tag.keys view ~id in
-    List.find_map keys ~f:(fun key ->
-      let%bind.Option regions = View.Tag.find view ~id key in
-      List.find_map regions ~f:(fun region_with_handler ->
-        match Region.contains region_with_handler.region position with
-        | false -> None
-        | true -> Some region_with_handler))
+    match View.Tag.find view ~id () with
+    | None -> None
+    | Some regions_with_handlers ->
+      (* The list order here corresponds to paint order for zcat/hcat/vcat composition.
+         When multiple regions overlap the click position, we break ties using paint order
+         (first wins). *)
+      List.find_map regions_with_handlers ~f:(fun region_with_handler ->
+        if not (Region.contains region_with_handler.region position)
+        then None
+        else Some region_with_handler)
   ;;
 
   let apply_action

@@ -1,6 +1,7 @@
 open! Core
 open Bonsai_term
 module Text = Text
+module Tty_width = Tty_width
 
 let typeset_line ~max_width line = Typesetting.typeset_line ~max_width line
 

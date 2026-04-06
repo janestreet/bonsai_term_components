@@ -15,10 +15,10 @@ let empty =
 ;;
 
 let catppuccin ~flavor ~data_color =
-  { data = Some (Bonsai_tui_catppuccin.color ~flavor data_color)
-  ; label_text = Some (Bonsai_tui_catppuccin.color ~flavor Subtext0)
-  ; title = Some (Bonsai_tui_catppuccin.color ~flavor Text)
-  ; title_border = Some (Bonsai_tui_catppuccin.color ~flavor Text)
-  ; border = Some (Bonsai_tui_catppuccin.color ~flavor Overlay1)
+  { data = Some (Bonsai_term_catppuccin.color ~flavor data_color)
+  ; label_text = Some (Bonsai_term_catppuccin.color ~flavor Subtext0)
+  ; title = Some (Bonsai_term_catppuccin.color ~flavor Text)
+  ; title_border = Some (Bonsai_term_catppuccin.color ~flavor Text)
+  ; border = Some (Bonsai_term_catppuccin.color ~flavor Overlay1)
   }
 ;;

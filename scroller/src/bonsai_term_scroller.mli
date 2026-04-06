@@ -17,11 +17,12 @@ module Action : sig
 end
 
 type t =
-  view:View.t
-  * inject:(Action.t -> unit Effect.t)
-  * less_keybindings_handler:(Event.t -> unit Effect.t)
-  * is_at_bottom:bool
-  * stuck_to_bottom:bool
+  { view : View.t
+  ; inject : Action.t -> unit Effect.t
+  ; less_keybindings_handler : Event.t -> Captured_or_ignored.t Effect.t
+  ; is_at_bottom : bool
+  ; stuck_to_bottom : bool
+  }
 (* [less_keybindings] will provide "less-like" keybindings. The keybindings are:
 
    [ up arrow ] or [ k ] -> Up [ down arrow ] or [ j ] -> Down [ d ] or [ ctrl + d ] ->

@@ -57,6 +57,31 @@ val view
        (** Adds padding to the top of the box. Padding is opaque and not transparent *)
   -> ?bottom_padding:int
        (** Adds padding to the bottom of the box. Padding is opaque and not transparent *)
+  -> ?title:string (** Adds a title to the box with 1 space of left and right padding *)
+  -> ?title_attrs:Attr.t list
+  -> ?subtitle:string
+       (** Adds a subtitle under the title with 1 space of left and right padding *)
+  -> ?subtitle_attrs:Attr.t list
+  -> ?attrs:Attr.t list
+  -> View.t
+  -> View.t
+
+(** [view'] is like [view], but allows arbitrary [View.t] in the title and subtitle. *)
+val view'
+  :  ?line_type:Line_type.t
+  -> ?hide_left:bool
+  -> ?hide_right:bool
+  -> ?hide_top:bool
+  -> ?hide_bottom:bool
+  -> ?left_padding:int
+       (** Adds padding to the left side of the box. Padding is opaque and not transparent *)
+  -> ?right_padding:int
+       (** Adds padding to the right side of the box. Padding is opaque and not
+           transparent *)
+  -> ?top_padding:int
+       (** Adds padding to the top of the box. Padding is opaque and not transparent *)
+  -> ?bottom_padding:int
+       (** Adds padding to the bottom of the box. Padding is opaque and not transparent *)
   -> ?title:View.t (** Adds a title to the box. Should be 1 line width high *)
   -> ?subtitle:View.t (** Adds a subtitle under the title. Should be 1 line width high *)
   -> ?attrs:Attr.t list

@@ -73,7 +73,7 @@ module Line_type = struct
   ;;
 end
 
-let view
+let view'
   ?(line_type = Line_type.Thin)
   ?(hide_left = false)
   ?(hide_right = false)
@@ -110,18 +110,15 @@ let view
           ; get_corner_view hide_right hide_top (Line_type.top_right line_type)
           ]
       | Some title ->
-        let title_view = View.hcat [ View.text " "; title; View.text " " ] in
-        let rest_length = width - View.width title_view in
+        let rest_length = width - View.width title in
         (match Int.sign rest_length with
          | Neg ->
            View.hcat
-             [ get_corner_view hide_left hide_top (Line_type.top_left line_type)
-             ; title_view
-             ]
+             [ get_corner_view hide_left hide_top (Line_type.top_left line_type); title ]
          | Zero ->
            View.hcat
              [ get_corner_view hide_left hide_top (Line_type.top_left line_type)
-             ; title_view
+             ; title
              ; get_corner_view hide_right hide_top (Line_type.top_right line_type)
              ]
          | Pos ->
@@ -130,8 +127,8 @@ let view
            in
            View.hcat
              [ get_corner_view hide_left hide_top (Line_type.top_left line_type)
-             ; title_view
-             ; View.text rest_line
+             ; title
+             ; View.text ~attrs rest_line
              ; get_corner_view hide_right hide_top (Line_type.top_right line_type)
              ]))
   in
@@ -155,7 +152,7 @@ let view
   in
   let left_border = if hide_left then View.none else vertical_border in
   let right_border = if hide_right then View.none else vertical_border in
-  let rectangle = View.rectangle ~width ~height () in
+  let rectangle = View.rectangle ~attrs ~width ~height () in
   let content_with_padding =
     View.zcat
       [ View.pad ~l:left_padding ~r:right_padding ~t:top_padding ~b:bottom_padding content
@@ -167,4 +164,40 @@ let view
     ; View.hcat [ left_border; content_with_padding; right_border ]
     ; bottom_border
     ]
+;;
+
+let view
+  ?(line_type = Line_type.Thin)
+  ?(hide_left = false)
+  ?(hide_right = false)
+  ?(hide_top = false)
+  ?(hide_bottom = false)
+  ?(left_padding = 0)
+  ?(right_padding = 0)
+  ?(top_padding = 0)
+  ?(bottom_padding = 0)
+  ?title
+  ?(title_attrs = [])
+  ?subtitle
+  ?(subtitle_attrs = [])
+  ?(attrs = [])
+  content
+  =
+  view'
+    ~line_type
+    ~hide_left
+    ~hide_right
+    ~hide_top
+    ~hide_bottom
+    ~left_padding
+    ~right_padding
+    ~top_padding
+    ~bottom_padding
+    ?title:
+      (Option.map title ~f:(fun title -> View.text ~attrs:title_attrs (" " ^ title ^ " ")))
+    ?subtitle:
+      (Option.map subtitle ~f:(fun subtitle ->
+         View.text ~attrs:subtitle_attrs (" " ^ subtitle ^ " ")))
+    ~attrs
+    content
 ;;

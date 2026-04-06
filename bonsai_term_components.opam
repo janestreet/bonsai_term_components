@@ -6,6 +6,7 @@ bug-reports: "https://github.com/janestreet/bonsai_term_components/issues"
 dev-repo: "git+https://github.com/janestreet/bonsai_term_components.git"
 doc: "https://ocaml.janestreet.com/ocaml-core/latest/doc/bonsai_term_components/index.html"
 license: "MIT"
+x-maintenance-intent: ["(latest)"]
 build: [
   ["dune" "build" "-p" name "-j" jobs]
 ]
@@ -21,7 +22,6 @@ depends: [
   "sexplib"
   "vec"
   "dune"            {>= "3.17.0"}
-  "notty-community" {= "0.2.4+ox"}
   "react"
 ]
 available: arch != "arm32" & arch != "x86_32"
