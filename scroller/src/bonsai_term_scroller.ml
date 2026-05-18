@@ -43,12 +43,21 @@ module Model = struct
   [@@deriving sexp_of]
 end
 
+module Scroll_position = struct
+  type t =
+    | Top
+    | Bottom
+    | Percentage of Percent.t
+    | All_visible
+  [@@deriving sexp_of]
+end
+
 type t =
   { view : View.t
   ; inject : Action.t -> unit Effect.t
   ; less_keybindings_handler : Event.t -> Captured_or_ignored.t Effect.t
-  ; is_at_bottom : bool
   ; stuck_to_bottom : bool
+  ; scroll_position : Scroll_position.t
   }
 
 let recv
@@ -191,7 +200,13 @@ let use_less_keybindings
     (Captured_or_ignored.any [ cancelled_g_press_capture_or_not; captured_or_not ])
 ;;
 
-let component ?(default_stuck_to_bottom = false) ~dimensions view (local_ graph) =
+let component
+  ?(default_stuck_to_bottom = false)
+  ~crop_width_if_too_big
+  ~dimensions
+  view
+  (local_ graph)
+  =
   let content_height =
     let%arr view in
     View.height view
@@ -239,7 +254,12 @@ let component ?(default_stuck_to_bottom = false) ~dimensions view (local_ graph)
     let%arr view and offset and content_height and dimensions in
     let view = View.crop ~t:offset view in
     let b_crop = Int.max 0 (content_height - dimensions.Dimensions.height - offset) in
-    View.crop ~b:b_crop view
+    let view = View.crop ~b:b_crop view in
+    match crop_width_if_too_big with
+    | `No -> view
+    | `Yes ->
+      let r_crop = Int.max 0 (View.width view - dimensions.Dimensions.width) in
+      View.crop ~r:r_crop view
   in
   let less_keybindings_handler =
     let%arr inject in
@@ -249,22 +269,81 @@ let component ?(default_stuck_to_bottom = false) ~dimensions view (local_ graph)
     let%arr inject in
     fun action -> inject (Public_action action)
   in
-  let is_at_bottom =
-    let%arr offset and content_height and dimensions in
-    let max_bounded_offset = content_height - dimensions.Dimensions.height in
-    (* If content fits entirely in viewport, we're always at bottom *)
-    if max_bounded_offset <= 0 then true else offset >= max_bounded_offset
-  in
   let inject =
     let%arr inject in
     fun action ->
       let%bind.Effect _ : Captured_or_ignored.t = inject action in
       Effect.return ()
   in
+  let scroll_position =
+    let%arr offset and content_height and dimensions in
+    let max_bounded_offset = content_height - dimensions.Dimensions.height in
+    if max_bounded_offset <= 0
+    then Scroll_position.All_visible
+    else if offset <= 0
+    then Scroll_position.Top
+    else if offset >= max_bounded_offset
+    then Scroll_position.Bottom
+    else
+      Scroll_position.Percentage
+        (Percent.of_mult (Float.of_int offset /. Float.of_int max_bounded_offset))
+  in
   let%arr view
   and inject
   and less_keybindings_handler
-  and is_at_bottom
-  and stuck_to_bottom in
-  { view; inject; less_keybindings_handler; is_at_bottom; stuck_to_bottom }
+  and stuck_to_bottom
+  and scroll_position in
+  { view; inject; less_keybindings_handler; stuck_to_bottom; scroll_position }
 ;;
+
+module Scrollbar = struct
+  module Style = struct
+    let default_track_attrs = [ Attr.fg (Attr.Color.rgb ~r:80 ~g:80 ~b:80) ]
+
+    let default_thumb_attrs =
+      [ Attr.fg (Attr.Color.rgb ~r:200 ~g:200 ~b:200)
+      ; Attr.bg (Attr.Color.rgb ~r:100 ~g:100 ~b:100)
+      ]
+    ;;
+
+    let vertical_bar ?track_attrs ?thumb_attrs ~scroll_position ~height () =
+      if height <= 0
+      then View.none
+      else (
+        let thumb_position =
+          match (scroll_position : Scroll_position.t) with
+          | All_visible -> None
+          | Top -> Some 0
+          | Bottom -> Some (height - 1)
+          | Percentage pct ->
+            Some
+              (Float.iround_nearest_exn
+                 (Percent.to_mult pct *. Float.of_int (height - 1)))
+        in
+        match thumb_position with
+        | None -> View.vcat (List.init height ~f:(fun _ -> View.text " "))
+        | Some thumb_position ->
+          let track_attrs = Option.value track_attrs ~default:default_track_attrs in
+          let thumb_attrs = Option.value thumb_attrs ~default:default_thumb_attrs in
+          View.vcat
+            (List.init height ~f:(fun i ->
+               if i = thumb_position
+               then View.text ~attrs:thumb_attrs "┃"
+               else View.text ~attrs:track_attrs "│")))
+    ;;
+
+    let vim_status ?attrs ~scroll_position () =
+      let text =
+        match (scroll_position : Scroll_position.t) with
+        | Top -> "Top"
+        | Bottom -> "Bot"
+        | All_visible -> "All"
+        | Percentage pct ->
+          [%string "%{Percent.to_percentage pct |> Float.iround_nearest_exn#Int}%"]
+      in
+      match attrs with
+      | None -> View.text text
+      | Some attrs -> View.text ~attrs text
+    ;;
+  end
+end

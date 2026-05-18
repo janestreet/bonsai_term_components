@@ -86,6 +86,7 @@ module Make (Key : Key) (Size : Size) = struct
     in
     let%arr navigation
     and current_size
+    and total_size
     and text = Text.component graph
     and flavor = Bonsai_term_catppuccin.flavor graph in
     let maybe_navigation =
@@ -233,7 +234,7 @@ module Make (Key : Key) (Size : Size) = struct
     ;;
   end
 
-  let ncdu_rows ~nodes ~focus (local_ graph) =
+  let ncdu_rows ~nodes ~focus ~viewport_height (local_ graph) =
     let max_weight =
       let%arr nodes in
       let%map.Option node =
@@ -245,75 +246,99 @@ module Make (Key : Key) (Size : Size) = struct
       in
       node.weight.dominated
     in
-    let%arr text = Text.component graph
-    and flavor = Bonsai_term_catppuccin.flavor graph
-    and nodes
-    and focus
-    and max_weight in
-    let nodes =
+    (* Precompute size strings and max width once per navigation change, not per focus
+       change. *)
+    let nodes_with_sizes =
+      let%arr nodes in
       List.map nodes ~f:(fun node -> node, Size.to_string node.weight.dominated)
     in
     let max_size_width =
-      List.map nodes ~f:(fun (_, size_hum) -> String.length size_hum)
+      let%arr nodes_with_sizes in
+      List.map nodes_with_sizes ~f:(fun (_, size_hum) -> String.length size_hum)
       |> List.max_elt ~compare:[%compare: int]
       |> Option.value ~default:4
     in
-    View.vcat
-      (List.mapi nodes ~f:(fun i (node, size_hum) ->
-         let is_focused = i = focus in
-         let maybe_focused =
-           if is_focused
-           then
-             Attr.many [ Attr.fg (Bonsai_term_catppuccin.color ~flavor Green); Attr.bold ]
-           else Attr.empty
-         in
-         let name =
-           text
-             ~attrs:
-               [ Option.value_map
-                   (Key.catppuccin_color node.name)
-                   ~default:Attr.empty
-                   ~f:(fun color -> Attr.fg (Bonsai_term_catppuccin.color ~flavor color))
-               ; maybe_focused
-               ]
-             (Key.to_string_hum node.name)
-         in
-         let weight =
-           let string = size_hum in
-           let string = String.pad_left string ~len:(max_size_width + 1) in
-           text ~attrs:[ maybe_focused ] string
-         in
-         let prefix =
-           text
-             ~attrs:[ Attr.fg (Bonsai_term_catppuccin.color ~flavor Mauve) ]
-             (if is_focused then "> " else "  ")
-         in
-         let bar =
-           let width = 20 in
-           let current_width =
-             match max_weight with
-             | None -> 0
-             | Some max_weight ->
-               Option.try_with (fun () ->
-                 Float.to_int
-                   (Float.of_int width
-                    *. (Size.to_float node.weight.dominated /. Size.to_float max_weight)))
-               |> Option.value ~default:0
-           in
-           text
-             ~attrs:
-               [ (if is_focused
-                  then
-                    Attr.many
-                      [ Attr.bg (Bonsai_term_catppuccin.color ~flavor Mauve)
-                      ; Attr.fg (Bonsai_term_catppuccin.color ~flavor Crust)
-                      ]
-                  else Attr.empty)
-               ]
-             (String.concat
-                [ "["; String.pad_right (String.make current_width '#') ~len:width; "]" ])
-         in
-         View.hcat [ prefix; weight; text " "; bar; text " "; name ]))
+    let total_items =
+      let%arr nodes_with_sizes in
+      List.length nodes_with_sizes
+    in
+    let%arr text = Text.component graph
+    and flavor = Bonsai_term_catppuccin.flavor graph
+    and nodes_with_sizes
+    and focus
+    and max_weight
+    and max_size_width
+    and total_items
+    and viewport_height in
+    (* Only render items in the visible window to avoid O(n) View allocation on every
+       focus change. Items outside the window are replaced by [View.pad] spacers so the
+       scroller's total content height stays correct. *)
+    let buffer = 5 in
+    let render_start = Int.max 0 (focus - viewport_height - buffer) in
+    let render_end = Int.min total_items (focus + viewport_height + buffer) in
+    let visible_rows =
+      List.filter_mapi nodes_with_sizes ~f:(fun i (node, size_hum) ->
+        if i < render_start || i >= render_end
+        then None
+        else (
+          let is_focused = i = focus in
+          let maybe_focused =
+            if is_focused
+            then
+              Attr.many
+                [ Attr.fg (Bonsai_term_catppuccin.color ~flavor Green); Attr.bold ]
+            else Attr.empty
+          in
+          let name =
+            text
+              ~attrs:
+                [ Option.value_map
+                    (Key.catppuccin_color node.name)
+                    ~default:Attr.empty
+                    ~f:(fun color -> Attr.fg (Bonsai_term_catppuccin.color ~flavor color))
+                ; maybe_focused
+                ]
+              (Key.to_string_hum node.name)
+          in
+          let weight =
+            let string = size_hum in
+            let string = String.pad_left string ~len:(max_size_width + 1) in
+            text ~attrs:[ maybe_focused ] string
+          in
+          let prefix =
+            text
+              ~attrs:[ Attr.fg (Bonsai_term_catppuccin.color ~flavor Mauve) ]
+              (if is_focused then "> " else "  ")
+          in
+          let bar =
+            let width = 20 in
+            let current_width =
+              match max_weight with
+              | None -> 0
+              | Some max_weight ->
+                Option.try_with (fun () ->
+                  Float.to_int
+                    (Float.of_int width
+                     *. (Size.to_float node.weight.dominated /. Size.to_float max_weight)
+                    ))
+                |> Option.value ~default:0
+            in
+            text
+              ~attrs:
+                [ (if is_focused
+                   then
+                     Attr.many
+                       [ Attr.bg (Bonsai_term_catppuccin.color ~flavor Mauve)
+                       ; Attr.fg (Bonsai_term_catppuccin.color ~flavor Crust)
+                       ]
+                   else Attr.empty)
+                ]
+              (String.concat
+                 [ "["; String.pad_right (String.make current_width '#') ~len:width; "]" ])
+          in
+          Some (View.hcat [ prefix; weight; text " "; bar; text " "; name ])))
+    in
+    View.pad ~t:render_start ~b:(total_items - render_end) (View.vcat visible_rows)
   ;;
 
   let sort_nodes_by_descending_weight ~nodes =
@@ -332,9 +357,17 @@ module Make (Key : Key) (Size : Size) = struct
     ~inject_focus
     ~inject_navigation
     ~inject_scroller
+    ~navigation
+    ~on_leaf_select
     (local_ _graph)
     =
-    let%arr nodes and focus and inject_focus and inject_navigation and inject_scroller in
+    let%arr nodes
+    and focus
+    and inject_focus
+    and inject_navigation
+    and inject_scroller
+    and navigation
+    and on_leaf_select in
     fun (event : Event.t) ->
       match event with
       | Key_press { key = Backspace; mods = [] }
@@ -346,9 +379,14 @@ module Make (Key : Key) (Size : Size) = struct
         (match List.nth nodes focus with
          | None -> Effect.Ignore
          | Some node ->
-           (match Map.is_empty node.Tree_node.children with
-            | true -> Effect.Ignore
-            | false -> inject_navigation (`Add node.name)))
+           if Map.is_empty node.Tree_node.children
+           then (
+             match on_leaf_select with
+             | None -> Effect.Ignore
+             | Some on_leaf_select ->
+               let path = Nonempty_list.create node.name navigation in
+               on_leaf_select path)
+           else inject_navigation (`Add node.name))
       | Key_press { key = ASCII 'k'; mods = [] }
       | Key_press { key = Arrow `Up; mods = [] }
       | Mouse { kind = Scroll `Up; _ } -> inject_focus Focus.Up
@@ -374,8 +412,9 @@ module Make (Key : Key) (Size : Size) = struct
     ~dimensions
     ~tree_name
     ~separator
-    ~(nodes : Tree_node.t Key.Map.t)
-    ~total_size
+    ~on_leaf_select
+    ~(nodes : Tree_node.t Key.Map.t Bonsai.t)
+    ~(total_size : Size.t Bonsai.t)
     (local_ graph)
     =
     let navigation, inject_navigation =
@@ -393,7 +432,7 @@ module Make (Key : Key) (Size : Size) = struct
       ~on:navigation
       ~for_:(fun (local_ graph) ->
         let nodes =
-          let%arr navigation in
+          let%arr navigation and nodes in
           let rec loop navigation nodes =
             match navigation with
             | [] -> Some nodes
@@ -421,15 +460,20 @@ module Make (Key : Key) (Size : Size) = struct
               let bottom_bar =
                 bottom_bar ~tree_name ~separator ~navigation ~total_size ~nodes graph
               in
-              let ncdu_rows = ncdu_rows ~nodes ~focus graph in
+              let viewport_height =
+                let%arr { Dimensions.height; _ } = viewport_dimensions in
+                height
+              in
+              let ncdu_rows = ncdu_rows ~nodes ~focus ~viewport_height graph in
               let%sub { view = content
                       ; inject = inject_scroller
                       ; less_keybindings_handler = _
-                      ; is_at_bottom = _
                       ; stuck_to_bottom = _
+                      ; scroll_position = _
                       }
                 =
                 Bonsai_term_scroller.component
+                  ~crop_width_if_too_big:`No
                   ~dimensions:viewport_dimensions
                   ncdu_rows
                   graph
@@ -453,6 +497,8 @@ module Make (Key : Key) (Size : Size) = struct
             ~inject_focus
             ~inject_navigation
             ~inject_scroller
+            ~navigation
+            ~on_leaf_select
             graph
         in
         let view =
@@ -474,17 +520,33 @@ module Make (Key : Key) (Size : Size) = struct
     ~tree_name
     ~dimensions
     ?(separator = " -> ")
-    ~total_size
-    ~(nodes : Tree_node.t Key.Map.t)
+    ?on_leaf_select
+    ~(total_size : Size.t Bonsai.t)
+    ~(nodes : Tree_node.t Key.Map.t Bonsai.t)
     (local_ graph)
     =
+    let on_leaf_select =
+      match on_leaf_select with
+      | None -> Bonsai.return None
+      | Some cb ->
+        let%arr cb in
+        Some cb
+    in
     let backdrop = backdrop dimensions graph in
     let%sub app, handler =
       let dimensions =
         let%arr dimensions in
         { Dimensions.height = dimensions.height - 6; width = dimensions.width - 2 }
       in
-      component ~app_title ~separator ~dimensions ~tree_name ~nodes ~total_size graph
+      component
+        ~app_title
+        ~separator
+        ~on_leaf_select
+        ~dimensions
+        ~tree_name
+        ~nodes
+        ~total_size
+        graph
     in
     let view =
       let%arr app and backdrop in

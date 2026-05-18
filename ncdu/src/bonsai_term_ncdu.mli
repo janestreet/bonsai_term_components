@@ -89,6 +89,10 @@ module Make (Key : Key) (Size : Size) : sig
       the tree". (e.g. "a -> b -> c -> d"), if you pass "/", then the path will get
       rendered as "a/b/c/d".
 
+      [on_leaf_select] is an optional callback fired when the user presses Enter on a leaf
+      node (one with no children). The callback receives the path from the leaf to the
+      root as a [Nonempty_list.t]. When not provided, pressing Enter on a leaf is a no-op.
+
       [total_size] is the weight of the "entire tree" shown in the bottom bar.
 
       [nodes] represents the data in your tree. *)
@@ -97,8 +101,9 @@ module Make (Key : Key) (Size : Size) : sig
     -> tree_name:string
     -> dimensions:Dimensions.t Bonsai.t
     -> ?separator:string
-    -> total_size:Size.t
-    -> nodes:Tree_node.t Key.Map.t
+    -> ?on_leaf_select:(Key.t Nonempty_list.t -> unit Effect.t) Bonsai.t
+    -> total_size:Size.t Bonsai.t
+    -> nodes:Tree_node.t Key.Map.t Bonsai.t
     -> local_ Bonsai.graph
     -> view:View.t Bonsai.t * handler:(Event.t -> unit Effect.t) Bonsai.t
 end

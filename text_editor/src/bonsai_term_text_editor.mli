@@ -1,5 +1,6 @@
 open! Core
 open Bonsai_term
+module Vim_text_object_command = Vim_text_object_command
 
 (** [bonsai_term_text_editor] is a tiny library that provides a tiny text editor.
 
@@ -23,6 +24,7 @@ module Action : sig
     | Next_line
     | Prev_line
     | Goto_bol
+    | Goto_first_non_whitespace_character_in_line
     | Goto_eol
     | Goto_bot
     | Goto_eot
@@ -43,6 +45,19 @@ module Action : sig
     | Undo
     | Replace_char of string
     | Prev_char_in_line
+    (* WORD movements (whitespace-separated) - vim B, W, E *)
+    | Next_word_vim
+    | Prev_word_vim
+    | Next_WORD
+    | Prev_WORD
+    | End_word
+    | End_WORD
+    (* Character finding - vim f, F, t, T *)
+    | Find_char_forward of char
+    | Find_char_backward of char
+    | Till_char_forward of char
+    | Till_char_backward of char
+    | Vim_text_object_command of Vim_text_object_command.t
   [@@deriving sexp_of]
 end
 
@@ -145,6 +160,14 @@ module Emacs : sig
     -> local_ Bonsai.graph
     -> (Event.t -> Captured_or_ignored.t Effect.t) Bonsai.t
 end
+
+(** Wraps [send_actions] to filter out multi-line actions ([Newline], [Next_line],
+    [Prev_line], [Goto_bot], [Goto_eot]), making the text editor behave as a single-line
+    input. *)
+val restrict_to_single_line
+  :  (Action.t Nonempty_list.t -> unit Effect.t)
+  -> Action.t Nonempty_list.t
+  -> unit Effect.t
 
 module Buffer_and_apply_paste_events_in_bulk : sig
   (** [Buffer_and_apply_paste_events_in_bunk.f] will make pasting fast.

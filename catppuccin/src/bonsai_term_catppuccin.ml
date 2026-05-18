@@ -49,41 +49,122 @@ module Rgb = struct
   let to_color { r; g; b } = Bonsai_term.Attr.Color.rgb ~r ~g ~b
 end
 
-let rgb (r, g, b) = { Rgb.r; g; b }
+module Ansi_16 = struct
+  type t =
+    | Black
+    | Red
+    | Green
+    | Yellow
+    | Blue
+    | Magenta
+    | Cyan
+    | White
+    | Light_black
+    | Light_red
+    | Light_green
+    | Light_yellow
+    | Light_blue
+    | Light_magenta
+    | Light_cyan
+    | Light_white
+    | Default
+  [@@deriving sexp ~portable, equal ~portable, compare ~portable, hash]
+
+  let to_attr_color = function
+    | Black -> Bonsai_term.Attr.Color.Expert.black
+    | Red -> Bonsai_term.Attr.Color.Expert.red
+    | Green -> Bonsai_term.Attr.Color.Expert.green
+    | Yellow -> Bonsai_term.Attr.Color.Expert.yellow
+    | Blue -> Bonsai_term.Attr.Color.Expert.blue
+    | Magenta -> Bonsai_term.Attr.Color.Expert.magenta
+    | Cyan -> Bonsai_term.Attr.Color.Expert.cyan
+    | White -> Bonsai_term.Attr.Color.Expert.white
+    | Light_black -> Bonsai_term.Attr.Color.Expert.lightblack
+    | Light_red -> Bonsai_term.Attr.Color.Expert.lightred
+    | Light_green -> Bonsai_term.Attr.Color.Expert.lightgreen
+    | Light_yellow -> Bonsai_term.Attr.Color.Expert.lightyellow
+    | Light_blue -> Bonsai_term.Attr.Color.Expert.lightblue
+    | Light_magenta -> Bonsai_term.Attr.Color.Expert.lightmagenta
+    | Light_cyan -> Bonsai_term.Attr.Color.Expert.lightcyan
+    | Light_white -> Bonsai_term.Attr.Color.Expert.lightwhite
+    | Default -> Bonsai_term.Attr.Color.Expert.default
+  ;;
+
+  (* Approximate RGB values based on standard xterm defaults, for use in color-distance
+     calculations and contexts that require RGB. *)
+  let approximate_rgb = function
+    | Black -> { Rgb.r = 0; g = 0; b = 0 }
+    | Red -> { Rgb.r = 205; g = 0; b = 0 }
+    | Green -> { Rgb.r = 0; g = 205; b = 0 }
+    | Yellow -> { Rgb.r = 205; g = 205; b = 0 }
+    | Blue -> { Rgb.r = 0; g = 0; b = 238 }
+    | Magenta -> { Rgb.r = 205; g = 0; b = 205 }
+    | Cyan -> { Rgb.r = 0; g = 205; b = 205 }
+    | White -> { Rgb.r = 229; g = 229; b = 229 }
+    | Light_black -> { Rgb.r = 127; g = 127; b = 127 }
+    | Light_red -> { Rgb.r = 255; g = 0; b = 0 }
+    | Light_green -> { Rgb.r = 0; g = 255; b = 0 }
+    | Light_yellow -> { Rgb.r = 255; g = 255; b = 0 }
+    | Light_blue -> { Rgb.r = 92; g = 92; b = 255 }
+    | Light_magenta -> { Rgb.r = 255; g = 0; b = 255 }
+    | Light_cyan -> { Rgb.r = 0; g = 255; b = 255 }
+    | Light_white -> { Rgb.r = 255; g = 255; b = 255 }
+    | Default -> { Rgb.r = 229; g = 229; b = 229 }
+  ;;
+end
+
+module Color_value = struct
+  type t =
+    | Rgb of Rgb.t
+    | Ansi_16 of Ansi_16.t
+  [@@deriving sexp ~portable, equal ~portable, compare ~portable, hash]
+
+  let to_attr_color = function
+    | Rgb rgb -> Rgb.to_color rgb
+    | Ansi_16 ansi -> Ansi_16.to_attr_color ansi
+  ;;
+
+  let to_approximate_rgb = function
+    | Rgb rgb -> rgb
+    | Ansi_16 ansi -> Ansi_16.approximate_rgb ansi
+  ;;
+end
+
+let rgb (r, g, b) = Color_value.Rgb { Rgb.r; g; b }
 
 module Flavor = struct
   type t =
-    { rosewater : Rgb.t
-    ; flamingo : Rgb.t
-    ; pink : Rgb.t
-    ; mauve : Rgb.t
-    ; red : Rgb.t
-    ; maroon : Rgb.t
-    ; peach : Rgb.t
-    ; yellow : Rgb.t
-    ; green : Rgb.t
-    ; teal : Rgb.t
-    ; sky : Rgb.t
-    ; sapphire : Rgb.t
-    ; blue : Rgb.t
-    ; lavender : Rgb.t
-    ; text : Rgb.t
-    ; subtext1 : Rgb.t
-    ; subtext0 : Rgb.t
-    ; overlay2 : Rgb.t
-    ; overlay1 : Rgb.t
-    ; overlay0 : Rgb.t
-    ; surface2 : Rgb.t
-    ; surface1 : Rgb.t
-    ; surface0 : Rgb.t
-    ; base : Rgb.t
-    ; mantle : Rgb.t
-    ; crust : Rgb.t
+    { rosewater : Color_value.t
+    ; flamingo : Color_value.t
+    ; pink : Color_value.t
+    ; mauve : Color_value.t
+    ; red : Color_value.t
+    ; maroon : Color_value.t
+    ; peach : Color_value.t
+    ; yellow : Color_value.t
+    ; green : Color_value.t
+    ; teal : Color_value.t
+    ; sky : Color_value.t
+    ; sapphire : Color_value.t
+    ; blue : Color_value.t
+    ; lavender : Color_value.t
+    ; text : Color_value.t
+    ; subtext1 : Color_value.t
+    ; subtext0 : Color_value.t
+    ; overlay2 : Color_value.t
+    ; overlay1 : Color_value.t
+    ; overlay0 : Color_value.t
+    ; surface2 : Color_value.t
+    ; surface1 : Color_value.t
+    ; surface0 : Color_value.t
+    ; base : Color_value.t
+    ; mantle : Color_value.t
+    ; crust : Color_value.t
     ; is_dark : bool
     }
   [@@deriving sexp, equal, hash, compare]
 
-  let rgb ~flavor = function
+  let color_value ~flavor = function
     | Rosewater -> flavor.rosewater
     | Flamingo -> flavor.flamingo
     | Pink -> flavor.pink
@@ -112,7 +193,7 @@ module Flavor = struct
     | Crust -> flavor.crust
   ;;
 
-  let color ~flavor c = Rgb.to_color (rgb ~flavor c)
+  let color ~flavor c = Color_value.to_attr_color (color_value ~flavor c)
   let is_dark t = t.is_dark
 end
 
@@ -295,4 +376,9 @@ let set_flavor_within_app flavor inside (local_ graph) =
   ~view, ~handler
 ;;
 
-let to_rgb flavor = memo (Flavor.rgb ~flavor)
+let to_color_value flavor = memo (Flavor.color_value ~flavor)
+
+let to_rgb flavor =
+  let f = to_color_value flavor in
+  fun c -> Color_value.to_approximate_rgb (f c)
+;;

@@ -46,35 +46,82 @@ module Rgb : sig
   [@@deriving globalize, sexp ~portable, equal ~portable, compare]
 end
 
-(** The mapping from the color space to concrete RGB values *)
+(** The standard 16 ANSI terminal colors plus the terminal default color. Using these
+    causes the terminal to emit SGR 30-37 / 90-97 style escape codes, so the actual
+    displayed color is controlled by the user's terminal configuration rather than
+    hardcoded RGB values. *)
+module Ansi_16 : sig
+  type t =
+    | Black
+    | Red
+    | Green
+    | Yellow
+    | Blue
+    | Magenta
+    | Cyan
+    | White
+    | Light_black
+    | Light_red
+    | Light_green
+    | Light_yellow
+    | Light_blue
+    | Light_magenta
+    | Light_cyan
+    | Light_white
+    | Default
+  [@@deriving sexp ~portable, equal ~portable, compare ~portable]
+
+  val to_attr_color : t -> Attr.Color.t
+
+  (** Returns approximate RGB values (based on standard xterm defaults) for use in
+      contexts that require RGB, such as color-distance calculations. *)
+  val approximate_rgb : t -> Rgb.t
+end
+
+(** A color value that is either a concrete RGB triple or one of the 16 standard ANSI
+    terminal colors. *)
+module Color_value : sig
+  type t =
+    | Rgb of Rgb.t
+    | Ansi_16 of Ansi_16.t
+  [@@deriving sexp ~portable, equal ~portable, compare ~portable]
+
+  val to_attr_color : t -> Attr.Color.t
+
+  (** Returns the [Rgb.t] if the value is [Rgb _], or an approximate RGB based on standard
+      xterm defaults if the value is [Ansi_16 _]. *)
+  val to_approximate_rgb : t -> Rgb.t
+end
+
+(** The mapping from the color space to concrete color values *)
 module Flavor : sig
   type t =
-    { rosewater : Rgb.t
-    ; flamingo : Rgb.t
-    ; pink : Rgb.t
-    ; mauve : Rgb.t
-    ; red : Rgb.t
-    ; maroon : Rgb.t
-    ; peach : Rgb.t
-    ; yellow : Rgb.t
-    ; green : Rgb.t
-    ; teal : Rgb.t
-    ; sky : Rgb.t
-    ; sapphire : Rgb.t
-    ; blue : Rgb.t
-    ; lavender : Rgb.t
-    ; text : Rgb.t
-    ; subtext1 : Rgb.t
-    ; subtext0 : Rgb.t
-    ; overlay2 : Rgb.t
-    ; overlay1 : Rgb.t
-    ; overlay0 : Rgb.t
-    ; surface2 : Rgb.t
-    ; surface1 : Rgb.t
-    ; surface0 : Rgb.t
-    ; base : Rgb.t
-    ; mantle : Rgb.t
-    ; crust : Rgb.t
+    { rosewater : Color_value.t
+    ; flamingo : Color_value.t
+    ; pink : Color_value.t
+    ; mauve : Color_value.t
+    ; red : Color_value.t
+    ; maroon : Color_value.t
+    ; peach : Color_value.t
+    ; yellow : Color_value.t
+    ; green : Color_value.t
+    ; teal : Color_value.t
+    ; sky : Color_value.t
+    ; sapphire : Color_value.t
+    ; blue : Color_value.t
+    ; lavender : Color_value.t
+    ; text : Color_value.t
+    ; subtext1 : Color_value.t
+    ; subtext0 : Color_value.t
+    ; overlay2 : Color_value.t
+    ; overlay1 : Color_value.t
+    ; overlay0 : Color_value.t
+    ; surface2 : Color_value.t
+    ; surface1 : Color_value.t
+    ; surface0 : Color_value.t
+    ; base : Color_value.t
+    ; mantle : Color_value.t
+    ; crust : Color_value.t
     ; is_dark : bool
     }
   [@@deriving sexp ~portable, equal ~portable, compare]
@@ -99,6 +146,7 @@ module Macchiato : sig
 end
 
 (** A variant of the valid [Flavor]s defined in this library *)
+
 module Flavor_name : sig
   type t =
     | Mocha
@@ -127,4 +175,8 @@ val set_flavor_within_app
   -> local_ Bonsai.graph
   -> view:View.t Bonsai.t * handler:'b Bonsai.t
 
+val to_color_value : Flavor.t -> t -> Color_value.t
+
+(** Returns the [Rgb.t] for the color in the given flavor. For flavors that use [Ansi_16]
+    colors, returns approximate RGB values based on standard xterm defaults. *)
 val to_rgb : Flavor.t -> t -> Rgb.t
