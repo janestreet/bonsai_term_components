@@ -45,7 +45,7 @@ let of_expectree_with_conv ?(attrs = []) =
 let render ?(layout_attrs = []) t =
   let take_and_apply lines n =
     (* Chop the first n lines out of the expectree output *)
-    let first_n, rest = List.split_n lines n in
+    let #(first_n, rest) = List.split_n lines n in
     let layout =
       (* For each line of text in this chunk of expectree output, create a text view and
          vcat them all together. *)

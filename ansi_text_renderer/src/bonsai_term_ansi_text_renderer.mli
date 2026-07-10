@@ -11,8 +11,8 @@ module Fill_width : sig
 end
 
 val render
-  :  ?bg:Bonsai_term_catppuccin.t
-  -> ?catppuccin_flavor:Bonsai_term_catppuccin.Flavor.t
+  :  ?bg:Bonsai_term_color_scheme.t
+  -> ?flavor:Bonsai_term_color_scheme.Flavor.t
   -> ?fill_width:Fill_width.t
   -> Ansi_text.t
   -> View.t

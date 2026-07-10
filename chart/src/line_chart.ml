@@ -1,7 +1,8 @@
 open! Core
 
 let create_view
-  ?(theme = Theme.catppuccin ~flavor:Bonsai_term_catppuccin.Mocha.flavor ~data_color:Blue)
+  ?(theme =
+    Theme.catppuccin ~flavor:Bonsai_term_color_scheme.Mocha.flavor ~data_color:Blue)
   ?x_labels_config
   ?y_labels_config
   ?x_axis_scale_config

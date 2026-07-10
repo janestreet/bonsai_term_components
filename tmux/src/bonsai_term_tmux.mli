@@ -91,7 +91,7 @@ val component
   -> ?env:Core_unix.env option Bonsai.t
   -> ?working_dir:string option Bonsai.t
   -> ?recolor_to_flavor:
-       (flavor:Bonsai_term_catppuccin.Flavor.t * bg:Bonsai_term_catppuccin.t) option
+       (flavor:Bonsai_term_color_scheme.Flavor.t * bg:Bonsai_term_color_scheme.t) option
          Bonsai.t
   -> ?active:bool Bonsai.t
   -> command:string Bonsai.t
@@ -122,7 +122,7 @@ val attach_component
   :  ?for_mocking:(module For_mocking.S)
   -> ?do_not_render_cursor:unit
   -> ?recolor_to_flavor:
-       (flavor:Bonsai_term_catppuccin.Flavor.t * bg:Bonsai_term_catppuccin.t) option
+       (flavor:Bonsai_term_color_scheme.Flavor.t * bg:Bonsai_term_color_scheme.t) option
          Bonsai.t
   -> session_id:Tmux.Session_id.t Bonsai.t
   -> dimensions:Dimensions.t Bonsai.t

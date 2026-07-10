@@ -35,7 +35,13 @@ let copy_to_clipboard (local_ graph) =
       in
       Effect.Or_error.return ()
     and xclip_result =
-      Effect.of_deferred_thunk (fun () -> Xclip.set_clipboard_contents selection content)
+      match am_running_test with
+      | true ->
+        (* NOTE: We do not want to run [xclip] when we are in an expect test environment. *)
+        Effect.Or_error.return ()
+      | false ->
+        Effect.of_deferred_thunk (fun () ->
+          Xclip.set_clipboard_contents selection content)
     in
     let%bind.Effect osc52_result and xclip_result in
     match osc52_result, xclip_result with

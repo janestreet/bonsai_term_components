@@ -1,6 +1,5 @@
 open! Core
 open Bonsai_term
-open Bonsai
 
 (** This library contains hard-coded constants for Catppuccin colors:
     https://github.com/catppuccin/catppuccin *)
@@ -127,6 +126,7 @@ module Flavor : sig
   [@@deriving sexp ~portable, equal ~portable, compare]
 
   val is_dark : t -> bool
+  val map_color_values : t -> f:(Color_value.t -> Color_value.t) -> t
 end
 
 module Latte : sig
@@ -159,24 +159,10 @@ module Flavor_name : sig
 end
 
 val color : flavor:Flavor.t -> t -> Attr.Color.t
-val color' : t Bonsai.t -> local_ Bonsai.graph -> Attr.Color.t Bonsai.t
-val flavor : local_ Bonsai.graph -> Flavor.t Bonsai.t
-
-val set_flavor_within
-  :  Flavor.t Bonsai.t
-  -> (local_ Bonsai.graph -> 'a Bonsai.t)
-  -> local_ Bonsai.graph
-  -> 'a Bonsai.t
-
-(** A version of [set_flavor_within] that is specialized for the common "application" type *)
-val set_flavor_within_app
-  :  Flavor.t Bonsai.t
-  -> (local_ Bonsai.graph -> view:View.t Bonsai.t * handler:'b Bonsai.t)
-  -> local_ Bonsai.graph
-  -> view:View.t Bonsai.t * handler:'b Bonsai.t
-
 val to_color_value : Flavor.t -> t -> Color_value.t
 
 (** Returns the [Rgb.t] for the color in the given flavor. For flavors that use [Ansi_16]
     colors, returns approximate RGB values based on standard xterm defaults. *)
 val to_rgb : Flavor.t -> t -> Rgb.t
+
+val rgb : int * int * int -> Color_value.t

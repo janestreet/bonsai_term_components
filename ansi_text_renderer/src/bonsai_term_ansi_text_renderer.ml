@@ -40,10 +40,10 @@ let convert_color_directly ~(color : Ansi_text.Color.t) =
 ;;
 
 (* Convert ansi_text Color to bonsai_term Attr.Color *)
-let convert_color ~color_kind ~catppuccin_flavor ~bg (color : Ansi_text.Color.t)
+let convert_color ~color_kind ~flavor ~bg (color : Ansi_text.Color.t)
   : Attr.Color.t option
   =
-  match catppuccin_flavor with
+  match flavor with
   | None -> Some (convert_color_directly ~color)
   | Some flavor ->
     Some
@@ -51,7 +51,7 @@ let convert_color ~color_kind ~catppuccin_flavor ~bg (color : Ansi_text.Color.t)
 ;;
 
 (* Convert ansi_text Attr to bonsai_term Attr *)
-let convert_attr ~catppuccin_flavor ~bg (attr : Ansi_text.Attr.t) : Attr.t option =
+let convert_attr ~flavor ~bg (attr : Ansi_text.Attr.t) : Attr.t option =
   match attr with
   | Reset -> None (* Reset doesn't translate directly *)
   | Bold -> Some Attr.bold
@@ -59,10 +59,8 @@ let convert_attr ~catppuccin_flavor ~bg (attr : Ansi_text.Attr.t) : Attr.t optio
   | Underline -> Some Attr.underline
   | Blink -> Some Attr.blink
   | Invert -> Some Attr.invert
-  | Fg color ->
-    Option.map (convert_color ~color_kind:Fg ~catppuccin_flavor ~bg color) ~f:Attr.fg
-  | Bg color ->
-    Option.map (convert_color ~color_kind:Bg ~catppuccin_flavor ~bg color) ~f:Attr.bg
+  | Fg color -> Option.map (convert_color ~color_kind:Fg ~flavor ~bg color) ~f:Attr.fg
+  | Bg color -> Option.map (convert_color ~color_kind:Bg ~flavor ~bg color) ~f:Attr.bg
   | Faint
   | Fast_blink
   | Double_ul
@@ -99,16 +97,13 @@ module Fill_width = struct
 end
 
 (* Convert ansi_text Style to bonsai_term Attr list *)
-let convert_style ~current_attrs ~catppuccin_flavor ~bg (style : Ansi_text.Style.t)
-  : Attr.t list
-  =
+let convert_style ~current_attrs ~flavor ~bg (style : Ansi_text.Style.t) : Attr.t list =
   let out = Vec.of_list current_attrs in
   List.iter style ~f:(fun attr ->
     match attr with
     | Reset -> Vec.clear out
     | attr ->
-      Option.iter (convert_attr ~catppuccin_flavor ~bg attr) ~f:(fun attr ->
-        Vec.push_back out attr));
+      Option.iter (convert_attr ~flavor ~bg attr) ~f:(fun attr -> Vec.push_back out attr));
   Vec.to_list out
 ;;
 
@@ -118,15 +113,13 @@ let string_display_width (s : string) : int =
 ;;
 
 (* Convert ansi_text to bonsai_term View with optional Catppuccin theming *)
-let render ?bg ?catppuccin_flavor ?(fill_width = Fill_width.No) (ansi_text : Ansi_text.t)
-  : View.t
-  =
+let render ?bg ?flavor ?(fill_width = Fill_width.No) (ansi_text : Ansi_text.t) : View.t =
   (* First, we need to process the ansi_text and group elements by lines *)
   let with_bg attrs =
-    match #(bg, catppuccin_flavor) with
+    match #(bg, flavor) with
     | #(None, _) | #(_, None) -> attrs
     | #(Some bg, Some flavor) ->
-      [ Attr.bg (Bonsai_term_catppuccin.color ~flavor bg) ] @ attrs
+      [ Attr.bg (Bonsai_term_color_scheme.color ~flavor bg) ] @ attrs
   in
   let commit_line current_line current_attrs current_width =
     let line = List.rev current_line in
@@ -208,7 +201,7 @@ let render ?bg ?catppuccin_flavor ?(fill_width = Fill_width.No) (ansi_text : Ans
             in
             process_elements rest current_attrs new_acc_lines new_current_line new_width)
        | `Style style ->
-         let new_attrs = convert_style ~current_attrs ~catppuccin_flavor ~bg style in
+         let new_attrs = convert_style ~current_attrs ~flavor ~bg style in
          process_elements rest new_attrs acc_lines current_line current_width
        | `Control _ | `Hyperlink _ | #Ansi_text.Ansi.emulation | `Unknown _ ->
          (* Skip control sequences for now *)
@@ -221,8 +214,7 @@ let render ?bg ?catppuccin_flavor ?(fill_width = Fill_width.No) (ansi_text : Ans
   (* Set a default fg color so that if text has no ansi color specified, we still give it
      a reasonable default color *)
   let default_fg =
-    Option.map catppuccin_flavor ~f:(fun flavor ->
-      Bonsai_term_catppuccin.color ~flavor Text)
+    Option.map flavor ~f:(fun flavor -> Bonsai_term_color_scheme.color ~flavor Text)
   in
   View.vcat line_views |> View.with_colors' ?fg:default_fg
 ;;

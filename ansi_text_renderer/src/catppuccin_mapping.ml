@@ -46,22 +46,22 @@ let color_distance (r1, g1, b1) (r2, g2, b2) =
    to a background color *)
 let find_closest_catppuccin_color
   (r, g, b)
-  ~(flavor : Bonsai_term_catppuccin.Flavor.t)
-  ~(bg : Bonsai_term_catppuccin.t option)
+  ~(flavor : Bonsai_term_color_scheme.Flavor.t)
+  ~(bg : Bonsai_term_color_scheme.t option)
   =
   let bg_rgb =
     Option.map bg ~f:(fun color_scheme ->
       let%tydi { r; g; b } =
-        Bonsai_term_catppuccin.to_color_value flavor color_scheme
-        |> Bonsai_term_catppuccin.Color_value.to_approximate_rgb
+        Bonsai_term_color_scheme.to_color_value flavor color_scheme
+        |> Bonsai_term_color_scheme.Color_value.to_approximate_rgb
       in
       r, g, b)
   in
   let catppuccin_rgb_values =
-    List.map Bonsai_term_catppuccin.all ~f:(fun color ->
+    List.map Bonsai_term_color_scheme.all ~f:(fun color ->
       let%tydi { r; g; b } =
-        Bonsai_term_catppuccin.to_color_value flavor color
-        |> Bonsai_term_catppuccin.Color_value.to_approximate_rgb
+        Bonsai_term_color_scheme.to_color_value flavor color
+        |> Bonsai_term_color_scheme.Color_value.to_approximate_rgb
       in
       color, (r, g, b))
   in
@@ -89,17 +89,19 @@ let find_closest_catppuccin_color
   in
   match candidates with
   | (_, closest_color, _) :: _ -> closest_color
-  | [] -> Bonsai_term_catppuccin.Text (* fallback *)
+  | [] -> Bonsai_term_color_scheme.Text (* fallback *)
 ;;
 
 (* Convert RGB to Catppuccin color *)
 let convert_rgb_to_catppuccin r g b ~flavor ~bg =
   let closest_catppuccin = find_closest_catppuccin_color (r, g, b) ~flavor ~bg in
-  Bonsai_term_catppuccin.color ~flavor closest_catppuccin
+  Bonsai_term_color_scheme.color ~flavor closest_catppuccin
 ;;
 
 (* Convert ansi_text Color to Catppuccin color *)
-let sgr8_to_catppuccin (sgr8 : Ansi_text.Color.Sgr8.t) ~bright : Bonsai_term_catppuccin.t =
+let sgr8_to_catppuccin (sgr8 : Ansi_text.Color.Sgr8.t) ~bright
+  : Bonsai_term_color_scheme.t
+  =
   match sgr8, bright with
   | Black, false -> Surface0
   | Black, true -> Surface2
@@ -122,32 +124,32 @@ let sgr8_to_catppuccin (sgr8 : Ansi_text.Color.Sgr8.t) ~bright : Bonsai_term_cat
 let convert_ansi_color_to_catppuccin
   ~(color_kind : Color_kind.t)
   ~(color : Ansi_text.Color.t)
-  ~(flavor : Bonsai_term_catppuccin.Flavor.t)
-  ~(bg : Bonsai_term_catppuccin.t option)
+  ~(flavor : Bonsai_term_color_scheme.Flavor.t)
+  ~(bg : Bonsai_term_color_scheme.t option)
   : Attr.Color.t
   =
   match color with
   | Default ->
-    Bonsai_term_catppuccin.color
+    Bonsai_term_color_scheme.color
       ~flavor
       (match color_kind with
        | Fg -> Text
        | Bg -> Crust)
   | Standard sgr8 ->
-    Bonsai_term_catppuccin.color ~flavor (sgr8_to_catppuccin sgr8 ~bright:false)
+    Bonsai_term_color_scheme.color ~flavor (sgr8_to_catppuccin sgr8 ~bright:false)
   | Bright sgr8 ->
-    Bonsai_term_catppuccin.color ~flavor (sgr8_to_catppuccin sgr8 ~bright:true)
+    Bonsai_term_color_scheme.color ~flavor (sgr8_to_catppuccin sgr8 ~bright:true)
   | Rgb6 _ | Gray24 _ | Rgb256 _ ->
     (match ansi_color_to_rgb color with
      | Some (r, g, b) ->
        let exact_match =
-         List.find Bonsai_term_catppuccin.all ~f:(fun c ->
-           [%equal: Bonsai_term_catppuccin.Rgb.t]
-             (Bonsai_term_catppuccin.to_rgb flavor c)
+         List.find Bonsai_term_color_scheme.all ~f:(fun c ->
+           [%equal: Bonsai_term_color_scheme.Rgb.t]
+             (Bonsai_term_color_scheme.to_rgb flavor c)
              { r; g; b })
        in
        (match exact_match with
-        | Some c -> Bonsai_term_catppuccin.color ~flavor c
+        | Some c -> Bonsai_term_color_scheme.color ~flavor c
         | None -> convert_rgb_to_catppuccin r g b ~flavor ~bg)
-     | None -> Bonsai_term_catppuccin.color ~flavor Text)
+     | None -> Bonsai_term_color_scheme.color ~flavor Text)
 ;;

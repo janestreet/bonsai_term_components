@@ -195,6 +195,37 @@ module Flavor = struct
 
   let color ~flavor c = Color_value.to_attr_color (color_value ~flavor c)
   let is_dark t = t.is_dark
+
+  let map_color_values t ~f =
+    { rosewater = f t.rosewater
+    ; flamingo = f t.flamingo
+    ; pink = f t.pink
+    ; mauve = f t.mauve
+    ; red = f t.red
+    ; maroon = f t.maroon
+    ; peach = f t.peach
+    ; yellow = f t.yellow
+    ; green = f t.green
+    ; teal = f t.teal
+    ; sky = f t.sky
+    ; sapphire = f t.sapphire
+    ; blue = f t.blue
+    ; lavender = f t.lavender
+    ; text = f t.text
+    ; subtext1 = f t.subtext1
+    ; subtext0 = f t.subtext0
+    ; overlay2 = f t.overlay2
+    ; overlay1 = f t.overlay1
+    ; overlay0 = f t.overlay0
+    ; surface2 = f t.surface2
+    ; surface1 = f t.surface1
+    ; surface0 = f t.surface0
+    ; base = f t.base
+    ; mantle = f t.mantle
+    ; crust = f t.crust
+    ; is_dark = t.is_dark
+    }
+  ;;
 end
 
 module Latte = struct
@@ -345,37 +376,7 @@ module Flavor_name = struct
   ;;
 end
 
-let variable =
-  Bonsai.Dynamic_scope.create ~name:"catppuccin-flavor" ~fallback:Mocha.flavor ()
-;;
-
-let color' c (local_ graph) =
-  let open Bonsai.Let_syntax in
-  let flavor = Bonsai.Dynamic_scope.lookup variable graph in
-  let%arr c and flavor in
-  Flavor.color ~flavor c
-;;
-
 let color ~flavor c = Flavor.color ~flavor c
-let flavor = Bonsai.Dynamic_scope.lookup variable
-let set_flavor_within flavor inside = Bonsai.Dynamic_scope.set variable flavor ~inside
-
-let set_flavor_within_app flavor inside (local_ graph) =
-  let open Bonsai.Let_syntax in
-  let%sub view, handler =
-    Bonsai.Dynamic_scope.set variable flavor graph ~inside:(fun (local_ graph) ->
-      let ~view, ~handler = inside graph in
-      Bonsai.both view handler)
-  in
-  let view =
-    let%arr view and flavor in
-    let bg = color ~flavor Base
-    and fg = color ~flavor Text in
-    Bonsai_term.View.with_colors ~fill_backdrop:true view ~fg ~bg
-  in
-  ~view, ~handler
-;;
-
 let to_color_value flavor = memo (Flavor.color_value ~flavor)
 
 let to_rgb flavor =

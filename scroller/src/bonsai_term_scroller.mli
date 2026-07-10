@@ -14,6 +14,7 @@ module Action : sig
     | Up_half_screen
     | Down_half_screen
     | Stick_to_bottom
+  [@@deriving sexp_of]
 end
 
 module Scroll_position : sig

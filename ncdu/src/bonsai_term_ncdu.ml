@@ -16,7 +16,7 @@ module type Key = sig
   include Comparable.S_plain with type t := t
 
   val to_string_hum : t -> string
-  val catppuccin_color : t -> Bonsai_term_catppuccin.t option
+  val catppuccin_color : t -> Bonsai_term_color_scheme.t option
 end
 
 module type Size = sig
@@ -37,13 +37,13 @@ module Make (Key : Key) (Size : Size) = struct
       }
   end
 
-  let bg = Bonsai_term_catppuccin.Crust
+  let bg = Bonsai_term_color_scheme.Crust
 
   let render_instruction key action (local_ graph) =
-    let%arr flavor = Bonsai_term_catppuccin.flavor graph in
-    let text = Bonsai_term_catppuccin.color ~flavor Text in
-    let subtext = Bonsai_term_catppuccin.color ~flavor Subtext0 in
-    let crust = Bonsai_term_catppuccin.color ~flavor bg in
+    let%arr flavor = Bonsai_term_color_scheme.flavor graph in
+    let text = Bonsai_term_color_scheme.color ~flavor Text in
+    let subtext = Bonsai_term_color_scheme.color ~flavor Subtext0 in
+    let crust = Bonsai_term_color_scheme.color ~flavor bg in
     View.hcat
       [ View.text ~attrs:[ Attr.bold; Attr.fg text; Attr.bg crust ] key
       ; View.text ~attrs:[ Attr.bg crust ] " "
@@ -72,8 +72,8 @@ module Make (Key : Key) (Size : Size) = struct
     let instructions = instructions ~navigation graph in
     let%arr instructions
     and text = Text.component graph
-    and flavor = Bonsai_term_catppuccin.flavor graph in
-    let mauve = Bonsai_term_catppuccin.color ~flavor Mauve in
+    and flavor = Bonsai_term_color_scheme.flavor graph in
+    let mauve = Bonsai_term_color_scheme.color ~flavor Mauve in
     View.hcat
       [ text ~attrs:[ Attr.fg mauve; Attr.bold ] app_title; text "   "; instructions ]
   ;;
@@ -88,7 +88,7 @@ module Make (Key : Key) (Size : Size) = struct
     and current_size
     and total_size
     and text = Text.component graph
-    and flavor = Bonsai_term_catppuccin.flavor graph in
+    and flavor = Bonsai_term_color_scheme.flavor graph in
     let maybe_navigation =
       match navigation with
       | [] -> View.none
@@ -102,22 +102,22 @@ module Make (Key : Key) (Size : Size) = struct
             let current = Key.to_string_hum navigation in
             text
               ~attrs:
-                [ Attr.fg (Bonsai_term_catppuccin.color ~flavor Lavender); Attr.bold ]
+                [ Attr.fg (Bonsai_term_color_scheme.color ~flavor Lavender); Attr.bold ]
               [%string "%{current}"])
         in
         View.hcat
           [ arrow
           ; banner
           ; text
-              ~attrs:[ Attr.fg (Bonsai_term_catppuccin.color ~flavor Yellow) ]
+              ~attrs:[ Attr.fg (Bonsai_term_color_scheme.color ~flavor Yellow) ]
               [%string " (%{Size.to_string current_size})"]
           ]
     in
     View.hcat
-      [ text ~attrs:[ Attr.fg (Bonsai_term_catppuccin.color ~flavor Peach) ] tree_name
+      [ text ~attrs:[ Attr.fg (Bonsai_term_color_scheme.color ~flavor Peach) ] tree_name
       ; text " "
       ; text
-          ~attrs:[ Attr.fg (Bonsai_term_catppuccin.color ~flavor Yellow) ]
+          ~attrs:[ Attr.fg (Bonsai_term_color_scheme.color ~flavor Yellow) ]
           [%string "(%{Size.to_string total_size} total)"]
       ; text " "
       ; maybe_navigation
@@ -125,10 +125,10 @@ module Make (Key : Key) (Size : Size) = struct
   ;;
 
   let backdrop (dimensions : Dimensions.t Bonsai.t) (local_ graph) =
-    let flavor = Bonsai_term_catppuccin.flavor graph in
+    let flavor = Bonsai_term_color_scheme.flavor graph in
     let%arr { height; width } = dimensions
     and flavor in
-    let bg_color = Bonsai_term_catppuccin.color ~flavor bg in
+    let bg_color = Bonsai_term_color_scheme.color ~flavor bg in
     View.rectangle ~attrs:[ Attr.bg bg_color ] ~height ~width ()
   ;;
 
@@ -263,7 +263,7 @@ module Make (Key : Key) (Size : Size) = struct
       List.length nodes_with_sizes
     in
     let%arr text = Text.component graph
-    and flavor = Bonsai_term_catppuccin.flavor graph
+    and flavor = Bonsai_term_color_scheme.flavor graph
     and nodes_with_sizes
     and focus
     and max_weight
@@ -286,7 +286,7 @@ module Make (Key : Key) (Size : Size) = struct
             if is_focused
             then
               Attr.many
-                [ Attr.fg (Bonsai_term_catppuccin.color ~flavor Green); Attr.bold ]
+                [ Attr.fg (Bonsai_term_color_scheme.color ~flavor Green); Attr.bold ]
             else Attr.empty
           in
           let name =
@@ -295,7 +295,8 @@ module Make (Key : Key) (Size : Size) = struct
                 [ Option.value_map
                     (Key.catppuccin_color node.name)
                     ~default:Attr.empty
-                    ~f:(fun color -> Attr.fg (Bonsai_term_catppuccin.color ~flavor color))
+                    ~f:(fun color ->
+                      Attr.fg (Bonsai_term_color_scheme.color ~flavor color))
                 ; maybe_focused
                 ]
               (Key.to_string_hum node.name)
@@ -307,7 +308,7 @@ module Make (Key : Key) (Size : Size) = struct
           in
           let prefix =
             text
-              ~attrs:[ Attr.fg (Bonsai_term_catppuccin.color ~flavor Mauve) ]
+              ~attrs:[ Attr.fg (Bonsai_term_color_scheme.color ~flavor Mauve) ]
               (if is_focused then "> " else "  ")
           in
           let bar =
@@ -328,8 +329,8 @@ module Make (Key : Key) (Size : Size) = struct
                 [ (if is_focused
                    then
                      Attr.many
-                       [ Attr.bg (Bonsai_term_catppuccin.color ~flavor Mauve)
-                       ; Attr.fg (Bonsai_term_catppuccin.color ~flavor Crust)
+                       [ Attr.bg (Bonsai_term_color_scheme.color ~flavor Mauve)
+                       ; Attr.fg (Bonsai_term_color_scheme.color ~flavor Crust)
                        ]
                    else Attr.empty)
                 ]

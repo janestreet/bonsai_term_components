@@ -34,6 +34,9 @@ depends: [
   "react"
 ]
 available: arch != "x86_32"
+conflicts: [
+  "oxcaml-compiler" {< "5.2.0minus39"}
+]
 synopsis: "A set of Terminal UI (TUI) component libraries for bonsai_term."
 description: "
 bonsai_term_components is an opam package that contains a couple of bonsai_term TUI components.

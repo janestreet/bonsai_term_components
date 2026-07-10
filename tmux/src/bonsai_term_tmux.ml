@@ -522,7 +522,7 @@ let build_tmux_ui
   ~dimensions
   (local_ graph)
   =
-  let flavor = Bonsai_term_catppuccin.flavor graph in
+  let flavor = Bonsai_term_color_scheme.flavor graph in
   let send_event_to_tmux =
     match%sub tmux with
     | Error _ | Pending -> Bonsai.return (fun _ -> Effect.Ignore)
@@ -646,7 +646,7 @@ let build_tmux_ui
     let string = String.concat_lines last_lines in
     let%pattern_bind.Option ~flavor, ~bg = recolor_to_flavor in
     let view =
-      Bonsai_term_ansi_text_renderer.render ?catppuccin_flavor:flavor ?bg ~fill_width:No
+      Bonsai_term_ansi_text_renderer.render ?flavor ?bg ~fill_width:No
       @@ Ansi_text.parse string
     in
     match recolor_to_flavor with
@@ -684,8 +684,8 @@ let build_tmux_ui
                   ~t:y
                   (View.text
                      ~attrs:
-                       [ Attr.bg (Bonsai_term_catppuccin.color ~flavor Text)
-                       ; Attr.fg (Bonsai_term_catppuccin.color ~flavor Crust)
+                       [ Attr.bg (Bonsai_term_color_scheme.color ~flavor Text)
+                       ; Attr.fg (Bonsai_term_color_scheme.color ~flavor Crust)
                        ]
                      cursor_character)
               ; last_view

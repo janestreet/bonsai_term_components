@@ -2,7 +2,8 @@ open! Core
 open Bonsai_term
 
 let create_view
-  ?(theme = Theme.catppuccin ~flavor:Bonsai_term_catppuccin.Mocha.flavor ~data_color:Blue)
+  ?(theme =
+    Theme.catppuccin ~flavor:Bonsai_term_color_scheme.Mocha.flavor ~data_color:Blue)
   ?(x_labels_config = Scalar_axis_labels_config.Reasonable_default)
   ?(y_labels_config = Scalar_axis_labels_config.Reasonable_default)
   ?(x_axis_scale_config = Axis_scale_config.Default)

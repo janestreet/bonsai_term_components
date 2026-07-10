@@ -43,6 +43,7 @@ module Action : sig
     | Kill_prev_word
     | Yank
     | Undo
+    | Clear
     | Replace_char of string
     | Prev_char_in_line
     (* WORD movements (whitespace-separated) - vim B, W, E *)
@@ -68,6 +69,18 @@ module Cursor : sig
     ; visual_column : int
     ; visual_line : int
     ; position : int
+    }
+  [@@deriving sexp_of]
+end
+
+module Highlight : sig
+  (** A styled range of the editor's text. Offsets are byte offsets into [text]
+      ([start_offset] inclusive, [end_offset] exclusive) and must fall on UTF-8 character
+      boundaries. [attrs] are rendered on top of the editor's [text_attrs] for the range. *)
+  type t =
+    { start_offset : int
+    ; end_offset : int
+    ; attrs : Attr.t list
     }
   [@@deriving sexp_of]
 end
@@ -111,8 +124,10 @@ type t = private
     [undo_size] is the size of the undo buffer. It is the number of state zed will
     remember. It defaults to [1000].
 
-    [text_attrs] is the default attributes attaced to text. We do not currently support
-    syntax highlighting.
+    [text_attrs] is the default attributes attaced to text. [highlights] is given the
+    current text and returns styled byte ranges to render on top of [text_attrs] (e.g. to
+    emphasize special tokens); ranges that wrap across visual lines are styled on every
+    line they touch. There is no further syntax highlighting support.
 
     [width] The editor will attempt to have a width of [width] and will start wrapping
     lines when a line reaches [width].
@@ -123,6 +138,7 @@ type t = private
 val component
   :  ?match_word:(Zed.Zed_rope.t -> int -> int option)
   -> ?undo_size:int
+  -> ?highlights:(string -> Highlight.t list) Bonsai.t
   -> text_attrs:Attr.t list Bonsai.t
   -> width:int Bonsai.t
   -> max_height:int Bonsai.t

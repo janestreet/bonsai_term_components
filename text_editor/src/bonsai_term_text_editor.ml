@@ -40,6 +40,7 @@ module Action = struct
     | Kill_prev_word
     | Yank
     | Undo
+    | Clear
     | Replace_char of string
     | Prev_char_in_line
     | Next_word_vim
@@ -72,6 +73,7 @@ module Action = struct
          | `prev_WORD
          | `end_word
          | `end_WORD
+         | `clear
          | `find_char_forward of char
          | `find_char_backward of char
          | `till_char_forward of char
@@ -112,6 +114,7 @@ module Action = struct
     | Kill_prev_word -> `Forward_to_zed `kill_prev_word
     | Yank -> `Forward_to_zed `yank
     | Undo -> `Forward_to_zed `undo
+    | Clear -> `Custom `clear
     | Replace_char s -> `Custom (`replace_char s)
     | End_word -> `Custom `end_word
     | End_WORD -> `Custom `end_WORD
@@ -252,6 +255,94 @@ type t =
   ; rope : Zed.Zed_rope.t Bonsai.t
   ; get_cursor_position : (View.t -> Position.t option) Bonsai.t
   }
+
+module Highlight = struct
+  type t =
+    { start_offset : int
+    ; end_offset : int
+    ; attrs : (Attr.t list[@sexp.opaque])
+    }
+  [@@deriving sexp_of]
+end
+
+(** Render a single wrapped line, splitting it into differently-styled segments wherever a
+    highlight range overlaps the line. [line_start_offset] is the byte offset of the first
+    character of [line] within the full text. [highlights] must be sorted by
+    [start_offset] and non-overlapping. *)
+let render_line_with_highlights ~line ~line_start_offset ~text_attrs ~highlights =
+  let line_end_offset = line_start_offset + String.length line in
+  let overlapping =
+    List.filter_map highlights ~f:(fun { Highlight.start_offset; end_offset; attrs } ->
+      let start_offset = Int.max start_offset line_start_offset in
+      let end_offset = Int.min end_offset line_end_offset in
+      if start_offset < end_offset then Some (start_offset, end_offset, attrs) else None)
+  in
+  match overlapping with
+  | [] -> View.text ~attrs:text_attrs line
+  | overlapping ->
+    let slice ~from ~until =
+      String.sub line ~pos:(from - line_start_offset) ~len:(until - from)
+    in
+    let segments, last_offset =
+      List.fold
+        overlapping
+        ~init:([], line_start_offset)
+        ~f:(fun (segments, previous_end) (start_offset, end_offset, attrs) ->
+          (* Defensively clamp in case the caller supplied overlapping ranges. *)
+          let start_offset = Int.max start_offset previous_end in
+          let end_offset = Int.max end_offset start_offset in
+          let plain = slice ~from:previous_end ~until:start_offset in
+          let highlighted = slice ~from:start_offset ~until:end_offset in
+          let segments =
+            (highlighted, text_attrs @ attrs) :: (plain, text_attrs) :: segments
+          in
+          segments, end_offset)
+    in
+    let segments =
+      (slice ~from:last_offset ~until:line_end_offset, text_attrs) :: segments |> List.rev
+    in
+    (match
+       List.filter segments ~f:(fun (segment, _) -> not (String.is_empty segment))
+     with
+     | [] -> View.text ~attrs:text_attrs line
+     | segments ->
+       View.hcat (List.map segments ~f:(fun (segment, attrs) -> View.text ~attrs segment)))
+;;
+
+(** Render the wrapped lines of the editor, applying [highlights] (byte ranges over the
+    unwrapped text). The byte offset of each wrapped line is reconstructed from the
+    wrapping itself: a [`Not_wrapped] line (other than the first) is preceded by a newline
+    byte, while a [`Wrapped] line continues the previous line directly. *)
+let render_wrapped_lines ~wrapped_lines ~text_attrs ~highlights =
+  let highlights =
+    List.filter highlights ~f:(fun { Highlight.start_offset; end_offset; attrs = _ } ->
+      start_offset < end_offset)
+    |> List.sort
+         ~compare:
+           (Comparable.lift [%compare: int] ~f:(fun { Highlight.start_offset; _ } ->
+              start_offset))
+  in
+  let views, (_ : int), (_ : bool) =
+    List.fold
+      wrapped_lines
+      ~init:([], 0, true)
+      ~f:(fun (views, offset, is_first) (kind, line) ->
+        let offset =
+          match kind, is_first with
+          | `Not_wrapped, false -> offset + 1 (* The newline before this logical line. *)
+          | (`Not_wrapped | `Wrapped), _ -> offset
+        in
+        let view =
+          render_line_with_highlights
+            ~line
+            ~line_start_offset:offset
+            ~text_attrs
+            ~highlights
+        in
+        view :: views, offset + String.length line, false)
+  in
+  View.vcat (List.rev views)
+;;
 
 let compute_text ~zed_context =
   let rope = Zed_edit.text (Zed_edit.edit zed_context) in
@@ -655,6 +746,16 @@ let till_char_backward ~zed_context ~char =
     ~char
 ;;
 
+let clear ~zed_context =
+  let rope = Zed_edit.text (Zed_edit.edit zed_context) in
+  match Zed_rope.length rope with
+  | 0 -> ()
+  | len ->
+    let position = Zed_edit.position zed_context in
+    move_to_position ~zed_context ~position ~new_position:0;
+    Zed_edit.remove_next zed_context len
+;;
+
 let delete_text_object ~zed_context ({ Text_object.start; stop } : Text_object.t) =
   if start < stop
   then (
@@ -741,6 +842,7 @@ module State_manager = struct
                (Zed.Zed_edit.get_action `delete_next_char) zed_context;
                (Zed.Zed_edit.get_action (`insert s)) zed_context;
                (Zed.Zed_edit.get_action `prev_char) zed_context
+             | `Custom `clear -> clear ~zed_context
              | `Custom `next_word_emacs -> next_word_emacs ~zed_context
              | `Custom `prev_word_emacs -> prev_word_emacs ~zed_context
              | `Custom `next_word_vim -> next_word ~zed_context
@@ -839,7 +941,15 @@ module State_manager = struct
   ;;
 end
 
-let component ?match_word ?undo_size ~text_attrs ~width ~max_height (local_ graph) =
+let component
+  ?match_word
+  ?undo_size
+  ?(highlights = Bonsai.return (fun (_ : string) -> []))
+  ~text_attrs
+  ~width
+  ~max_height
+  (local_ graph)
+  =
   let path_id = Bonsai.path graph in
   let width =
     let%arr width in
@@ -901,11 +1011,9 @@ let component ?match_word ?undo_size ~text_attrs ~width ~max_height (local_ grap
   in
   let full_view =
     let full_view =
-      let%arr text and text_attrs and width in
+      let%arr text and text_attrs and width and highlights in
       let wrapped_lines = wrap_text ~text ~max_width:width in
-      View.vcat
-      @@ List.map ~f:(fun (_, line) -> View.text ~attrs:text_attrs line)
-      @@ wrapped_lines
+      render_wrapped_lines ~wrapped_lines ~text_attrs ~highlights:(highlights text)
     in
     let%arr full_view
     and { visual_column; visual_line; _ } = cursor
@@ -1516,6 +1624,7 @@ let restrict_to_single_line send_actions (actions : Action.t Nonempty_list.t) =
       | Kill_prev_word
       | Yank
       | Undo
+      | Clear
       | Replace_char _
       | Goto_first_non_whitespace_character_in_line
       | Next_word_vim
