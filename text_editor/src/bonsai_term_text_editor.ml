@@ -38,10 +38,16 @@ module Action = struct
     | Delete_prev_word
     | Kill_next_word
     | Kill_prev_word
+    | Kill_prev_WORD
     | Yank
     | Undo
     | Clear
     | Replace_char of string
+    | Replace_range of
+        { start : int
+        ; length : int
+        ; replacement : string
+        }
     | Prev_char_in_line
     | Next_word_vim
     | Prev_word_vim
@@ -53,6 +59,10 @@ module Action = struct
     | Find_char_backward of char
     | Till_char_forward of char
     | Till_char_backward of char
+    | Toggle_case_of_next_char
+    | Kill_to_end_of_word
+    | Kill_find_char_forward of char
+    | Kill_till_char_forward of char
     | Vim_text_object_command of Vim_text_object_command.t
   [@@deriving sexp_of]
 
@@ -62,11 +72,18 @@ module Action = struct
        | `Custom of
          [ `prev_line
          | `next_line
+         | `prev_char
+         | `next_char
          | `goto_first_non_whitespace_character_in_line
          | `replace_char of string
+         | `replace_range of int * int * string
+         | `toggle_case_of_next_char
          | `kill_next_char
+         | `kill_prev_WORD
          | `next_word_emacs
          | `prev_word_emacs
+         | `delete_next_word_emacs
+         | `delete_prev_word_emacs
          | `next_word_vim
          | `prev_word_vim
          | `next_WORD
@@ -78,6 +95,9 @@ module Action = struct
          | `find_char_backward of char
          | `till_char_forward of char
          | `till_char_backward of char
+         | `kill_to_end_of_word
+         | `kill_find_char_forward of char
+         | `kill_till_char_forward of char
          | `execute_vim_text_object_command of Vim_text_object_command.t
          | `prev_char_in_line
          ]
@@ -85,8 +105,8 @@ module Action = struct
     = function
     | Insert s -> `Forward_to_zed (`insert s)
     | Newline -> `Forward_to_zed `newline
-    | Next_char -> `Forward_to_zed `next_char
-    | Prev_char -> `Forward_to_zed `prev_char
+    | Next_char -> `Custom `next_char
+    | Prev_char -> `Custom `prev_char
     | Next_line -> `Custom `next_line
     | Prev_line -> `Custom `prev_line
     | Goto_bol -> `Forward_to_zed `goto_bol
@@ -108,25 +128,34 @@ module Action = struct
     | Prev_word_vim -> `Custom `prev_word_vim
     | Next_WORD -> `Custom `next_WORD
     | Prev_WORD -> `Custom `prev_WORD
-    | Delete_next_word -> `Forward_to_zed `delete_next_word
-    | Delete_prev_word -> `Forward_to_zed `delete_prev_word
+    | Delete_next_word -> `Custom `delete_next_word_emacs
+    | Delete_prev_word -> `Custom `delete_prev_word_emacs
     | Kill_next_word -> `Forward_to_zed `kill_next_word
     | Kill_prev_word -> `Forward_to_zed `kill_prev_word
+    | Kill_prev_WORD -> `Custom `kill_prev_WORD
     | Yank -> `Forward_to_zed `yank
     | Undo -> `Forward_to_zed `undo
     | Clear -> `Custom `clear
     | Replace_char s -> `Custom (`replace_char s)
+    | Replace_range { start; length; replacement } ->
+      `Custom (`replace_range (start, length, replacement))
+    | Toggle_case_of_next_char -> `Custom `toggle_case_of_next_char
     | End_word -> `Custom `end_word
     | End_WORD -> `Custom `end_WORD
     | Find_char_forward c -> `Custom (`find_char_forward c)
     | Find_char_backward c -> `Custom (`find_char_backward c)
     | Till_char_forward c -> `Custom (`till_char_forward c)
     | Till_char_backward c -> `Custom (`till_char_backward c)
+    | Kill_to_end_of_word -> `Custom `kill_to_end_of_word
+    | Kill_find_char_forward c -> `Custom (`kill_find_char_forward c)
+    | Kill_till_char_forward c -> `Custom (`kill_till_char_forward c)
     | Vim_text_object_command command ->
       `Custom (`execute_vim_text_object_command command)
     | Prev_char_in_line -> `Custom `prev_char_in_line
   ;;
 end
+
+module Cursor_affinity = Layout.Cursor_affinity
 
 module Cursor = struct
   type t =
@@ -138,113 +167,6 @@ module Cursor = struct
     }
   [@@deriving sexp_of]
 end
-
-let maximum_character_size = 5
-
-let wrap_text ~text ~max_width : ([ `Not_wrapped | `Wrapped ] * string) list =
-  let lines = String.split ~on:'\n' text in
-  let max_width =
-    (* NOTE: Some characters are bigger than 1 char visually, so [width = 1] could result
-       in a forever loop. Setting it to a minimum [max_width] of 5 makes it so that every
-       character is guaranteed to visually fit. *)
-    Int.max max_width maximum_character_size
-  in
-  let wrap_line line =
-    if max_width <= 0
-    then [ line ]
-    else if String.is_empty line
-    then [ "" ] (* Preserve empty lines *)
-    else (
-      let utf8_chars = String.Utf8.to_list (String.Utf8.of_string line) in
-      let rec wrap_chars ~chars ~current_line ~current_width ~acc =
-        match chars with
-        | [] ->
-          (* Always include the current line, even if empty (though it shouldn't be empty
-             here) *)
-          List.rev (current_line :: acc)
-        | char :: rest ->
-          let char_width = Int.min maximum_character_size (View.uchar_tty_width char) in
-          let char_str = String.Utf8.of_list [ char ] |> String.Utf8.to_string in
-          if current_width + char_width <= max_width
-          then
-            wrap_chars
-              ~chars:rest
-              ~current_line:(current_line ^ char_str)
-              ~current_width:(current_width + char_width)
-              ~acc
-          else if String.is_empty current_line
-          then
-            (* Character is too wide for the line, but we must include it to avoid
-               infinite loop *)
-            wrap_chars
-              ~chars:rest
-              ~current_line:char_str
-              ~current_width:char_width
-              ~acc:(current_line :: acc)
-          else
-            wrap_chars ~chars ~current_line:"" ~current_width:0 ~acc:(current_line :: acc)
-      in
-      wrap_chars ~chars:utf8_chars ~current_line:"" ~current_width:0 ~acc:[])
-  in
-  List.concat_map lines ~f:(fun line ->
-    let sub_lines = wrap_line line in
-    match sub_lines with
-    | [] -> []
-    | first :: rem -> (`Not_wrapped, first) :: List.map rem ~f:(fun x -> `Wrapped, x))
-;;
-
-let calculate_visual_position ~text ~logical_line ~logical_column ~max_width =
-  let max_width = Int.max maximum_character_size max_width in
-  let lines = String.split ~on:'\n' text in
-  if logical_line >= List.length lines
-  then
-    ( ~visual_line:logical_line
-    , ~visual_column:logical_column (* Fallback to logical position *) )
-  else (
-    (* First, count the visual lines from all previous logical lines *)
-    let visual_lines_before =
-      List.take lines logical_line
-      |> List.sum (module Int) ~f:(fun line_text ->
-        List.length (wrap_text ~text:line_text ~max_width))
-    in
-    (* Now find the position within the current logical line *)
-    let line_text = List.nth_exn lines logical_line in
-    let utf8_chars = String.Utf8.to_list (String.Utf8.of_string line_text) in
-    let chars_before_cursor = List.take utf8_chars logical_column in
-    let rec find_visual_line ~chars_remaining ~current_line_chars ~visual_line_offset =
-      match chars_remaining with
-      | [] ->
-        (* Cursor is at the end of this logical line *)
-        let visual_column =
-          List.sum (module Int) ~f:View.uchar_tty_width current_line_chars
-        in
-        let visual_line = visual_lines_before + visual_line_offset in
-        if visual_column >= max_width
-        then ~visual_line:(visual_line + 1), ~visual_column:0
-        else ~visual_line, ~visual_column
-      | char :: rest ->
-        let char_width = View.uchar_tty_width char in
-        let current_width =
-          List.sum (module Int) ~f:View.uchar_tty_width current_line_chars
-        in
-        if current_width + char_width <= max_width
-        then
-          find_visual_line
-            ~chars_remaining:rest
-            ~current_line_chars:(current_line_chars @ [ char ])
-            ~visual_line_offset
-        else
-          (* Move to next visual line *)
-          find_visual_line
-            ~chars_remaining
-            ~current_line_chars:[]
-            ~visual_line_offset:(visual_line_offset + 1)
-    in
-    find_visual_line
-      ~chars_remaining:chars_before_cursor
-      ~current_line_chars:[]
-      ~visual_line_offset:0)
-;;
 
 type t =
   { text : string Bonsai.t
@@ -309,11 +231,20 @@ let render_line_with_highlights ~line ~line_start_offset ~text_attrs ~highlights
        View.hcat (List.map segments ~f:(fun (segment, attrs) -> View.text ~attrs segment)))
 ;;
 
-(** Render the wrapped lines of the editor, applying [highlights] (byte ranges over the
-    unwrapped text). The byte offset of each wrapped line is reconstructed from the
-    wrapping itself: a [`Not_wrapped] line (other than the first) is preceded by a newline
-    byte, while a [`Wrapped] line continues the previous line directly. *)
-let render_wrapped_lines ~wrapped_lines ~text_attrs ~highlights =
+let rec advance_byte_offset characters count byte_offset =
+  if count = 0
+  then characters, byte_offset
+  else (
+    match characters with
+    | [] -> assert false
+    | character :: remaining ->
+      advance_byte_offset
+        remaining
+        (count - 1)
+        (byte_offset + String.length (Uchar.Utf8.to_string character)))
+;;
+
+let render_layout ~text ~layout ~width ~text_attrs ~marker_color ~highlights =
   let highlights =
     List.filter highlights ~f:(fun { Highlight.start_offset; end_offset; attrs = _ } ->
       start_offset < end_offset)
@@ -322,24 +253,46 @@ let render_wrapped_lines ~wrapped_lines ~text_attrs ~highlights =
            (Comparable.lift [%compare: int] ~f:(fun { Highlight.start_offset; _ } ->
               start_offset))
   in
-  let views, (_ : int), (_ : bool) =
-    List.fold
-      wrapped_lines
-      ~init:([], 0, true)
-      ~f:(fun (views, offset, is_first) (kind, line) ->
-        let offset =
-          match kind, is_first with
-          | `Not_wrapped, false -> offset + 1 (* The newline before this logical line. *)
-          | (`Not_wrapped | `Wrapped), _ -> offset
+  let source_characters = String.Utf8.to_list (String.Utf8.of_string text) in
+  let views, _, _, _ =
+    Layout.fold_visual_lines
+      layout
+      ~init:([], source_characters, 0, 0)
+      ~f:
+        (fun
+          (views, source_characters, previous_source_position, previous_byte_offset)
+          ~preceding_break:_
+          ~source_position
+          ~line
+          ~suffix
+        ->
+        let source_characters, byte_offset =
+          advance_byte_offset
+            source_characters
+            (source_position - previous_source_position)
+            previous_byte_offset
         in
         let view =
           render_line_with_highlights
             ~line
-            ~line_start_offset:offset
+            ~line_start_offset:byte_offset
             ~text_attrs
             ~highlights
         in
-        view :: views, offset + String.length line, false)
+        let marker =
+          match suffix with
+          | Layout.Plain | Hanging_whitespace 1 -> None
+          | Hanging_whitespace _ -> Some "…"
+          | Word_split -> Some "↵"
+        in
+        let view =
+          match marker with
+          | None -> view
+          | Some marker ->
+            let attrs = text_attrs @ [ Attr.fg marker_color ] in
+            View.zcat [ View.pad ~l:width (View.text ~attrs marker); view ]
+        in
+        view :: views, source_characters, source_position, byte_offset)
   in
   View.vcat (List.rev views)
 ;;
@@ -350,18 +303,16 @@ let compute_text ~zed_context =
   ~text, ~rope
 ;;
 
-let compute_cursor ~zed_context ~text ~width =
+let compute_cursor ~zed_context ~layout ~cursor_affinity =
   let cursor = Zed_edit.cursor zed_context in
   let position = Zed_edit.position zed_context in
   let logical_line = Zed_cursor.get_line cursor
   and logical_column = Zed_cursor.get_column cursor in
-  let ~visual_line, ~visual_column =
-    calculate_visual_position ~text ~logical_line ~logical_column ~max_width:width
+  let { Layout.Visual_position.line = visual_line; column = visual_column } =
+    Layout.visual_of_source_position layout position ~affinity:cursor_affinity
+    |> Option.value_exn
   in
-  let cursor =
-    { Cursor.logical_line; logical_column; visual_column; visual_line; position }
-  in
-  cursor
+  { Cursor.logical_line; logical_column; visual_column; visual_line; position }
 ;;
 
 let utf8_chars_of_string s = String.Utf8.to_list (String.Utf8.of_string s)
@@ -382,102 +333,68 @@ let ensure_cursor_visible ~visual_line ~scroll_offset ~max_height =
   else scroll_offset
 ;;
 
-let count_chars_before_width ~width:visual_width utf_chars =
-  List.fold_until
-    utf_chars
-    ~finish:(fun (~width:_, ~count) -> count)
-    ~init:(~width:0, ~count:0)
-    ~f:(fun (~width, ~count) a ->
-      match width >= visual_width with
-      | true -> Stop count
-      | false ->
-        let width = width + View.uchar_tty_width a in
-        Continue (~width, ~count:(count + 1)))
+let move_character ~zed_context ~cursor_affinity ~direction ~within_logical_line =
+  let ~text, ~rope:_ = compute_text ~zed_context in
+  let cursor = Zed_edit.cursor zed_context in
+  let source_position = Zed_edit.position zed_context in
+  let minimum_source_position =
+    if within_logical_line then source_position - Zed_cursor.get_column cursor else 0
+  in
+  match Layout.horizontal_target ~text ~source_position ~direction with
+  | None -> cursor_affinity
+  | Some source_position when source_position < minimum_source_position -> cursor_affinity
+  | Some source_position ->
+    Zed_edit.goto zed_context ~set_wanted_column:false source_position;
+    Cursor_affinity.After
 ;;
 
-let prev_line ~ideal_visual_column ~zed_context ~width =
-  (* NOTE: We are repeatedly computing [compute_text] - consider de-duplicating this
-     compoutation. This is also very much not optimized at all. The priority here is a
-     nice UX. *)
+let move_vertical ~zed_context ~width ~cursor_affinity ~ideal_visual_column ~direction =
   let ~text, .. = compute_text ~zed_context in
-  let%tydi { visual_line; visual_column; logical_column; logical_line = _; _ } =
-    compute_cursor ~zed_context ~text ~width
+  let layout = Layout.create ~text ~width in
+  let target =
+    Layout.vertical_target
+      layout
+      ~source_position:(Zed_edit.position zed_context)
+      ~affinity:cursor_affinity
+      ~ideal_visual_column
+      ~direction
   in
-  let is_at_first_line = visual_line = 0 in
-  match is_at_first_line with
-  | true -> Zed_edit.prev_line zed_context
-  | false ->
-    let wrapped_lines = wrap_text ~text ~max_width:width in
-    (match List.nth wrapped_lines visual_line with
-     | None ->
-       if visual_column = 0
-       then (
-         (* NOTE: We are in the "fake" last virtual line right after a wrapped line. *)
-         match List.nth wrapped_lines (visual_line - 1) with
-         | None -> Zed_edit.prev_line zed_context
-         | Some (_, prev_line) ->
-           Zed_edit.move
-             zed_context
-             ~set_wanted_column:false
-             (-List.length (utf8_chars_of_string prev_line)))
-       else Zed_edit.prev_line zed_context
-     | Some (_, current_line) ->
-       (* NOTE: We have a 0 check previously, so this should always be true. *)
-       assert (visual_line >= 1);
-       let _, prev_line = List.nth_exn wrapped_lines (visual_line - 1) in
-       let prev_line_chars = utf8_chars_of_string prev_line in
-       let current_line_chars_before_cursor =
-         count_chars_before_width ~width:visual_column (utf8_chars_of_string current_line)
-       in
-       let num_chars_on_prev_line_before_target =
-         count_chars_before_width ~width:ideal_visual_column prev_line_chars
-       in
-       let is_wrapped = logical_column <> visual_column in
-       let delta =
-         List.length prev_line_chars
-         - num_chars_on_prev_line_before_target
-         + current_line_chars_before_cursor
-         + if is_wrapped then 0 else 1
-       in
-       let delta = -delta in
-       Zed_edit.move zed_context ~set_wanted_column:false delta)
+  match target with
+  | None ->
+    let source_position = Zed_edit.position zed_context in
+    (match direction with
+     | `Up -> Zed_edit.prev_line zed_context
+     | `Down -> Zed_edit.next_line zed_context);
+    if Zed_edit.position zed_context = source_position
+    then cursor_affinity
+    else Cursor_affinity.After
+  | Some (source_position, cursor_affinity) ->
+    Zed_edit.goto zed_context ~set_wanted_column:false source_position;
+    cursor_affinity
 ;;
 
-let next_line ~ideal_visual_column ~zed_context ~width =
-  (* NOTE: We are repeatedly computing [compute_text] - consider de-duplicating this
-     compoutation. This is also very much not optimized at all. The priority here is a
-     nice UX. *)
-  let ~text, .. = compute_text ~zed_context in
-  let%tydi { visual_line; visual_column; logical_column = _; logical_line = _; _ } =
-    compute_cursor ~zed_context ~text ~width
+let%test_unit "move_vertical retains the source position with before affinity" =
+  let text = "abcdeabcd" in
+  let edit = Zed_edit.create () in
+  let cursor = Zed_edit.new_cursor edit in
+  let zed_context = Zed_edit.context edit cursor in
+  Zed_edit.set_text_and_forget_history zed_context (Zed_rope.of_string text);
+  Zed_edit.goto zed_context 9;
+  let cursor_affinity =
+    move_vertical
+      ~zed_context
+      ~width:5
+      ~cursor_affinity:After
+      ~ideal_visual_column:5
+      ~direction:`Up
   in
-  let wrapped_lines = wrap_text ~text ~max_width:width in
-  match List.nth wrapped_lines visual_line with
-  | None -> Zed_edit.next_line zed_context
-  | Some (_, current_line) ->
-    let current_line_chars = utf8_chars_of_string current_line in
-    (match List.nth wrapped_lines (visual_line + 1) with
-     | None -> Zed_edit.next_line zed_context
-     | Some (next_line_is_wrapped, next_line) ->
-       let next_line_chars = utf8_chars_of_string next_line in
-       let current_line_chars_before_cursor =
-         count_chars_before_width ~width:visual_column current_line_chars
-       in
-       let num_chars_on_next_line_before_target =
-         count_chars_before_width ~width:ideal_visual_column next_line_chars
-       in
-       let next_line_is_wrapped =
-         match next_line_is_wrapped with
-         | `Wrapped -> true
-         | `Not_wrapped -> false
-       in
-       let delta =
-         List.length current_line_chars
-         - current_line_chars_before_cursor
-         + num_chars_on_next_line_before_target
-         + if next_line_is_wrapped then 0 else 1
-       in
-       Zed_edit.move zed_context ~set_wanted_column:false delta)
+  [%test_result: int] (Zed_edit.position zed_context) ~expect:5;
+  [%test_result: Cursor_affinity.t] cursor_affinity ~expect:Before;
+  let layout = Layout.create ~text ~width:5 in
+  let { Cursor.visual_line; visual_column; _ } =
+    compute_cursor ~zed_context ~layout ~cursor_affinity
+  in
+  [%test_result: int * int] (visual_line, visual_column) ~expect:(0, 5)
 ;;
 
 let goto_first_non_whitespace_character_in_line ~zed_context =
@@ -523,24 +440,21 @@ module Forward_or_backward = struct
   ;;
 end
 
-let move_to_end_like_vim ~zed_context ~position ~find_end_from =
+let end_like_vim_position ~position ~find_end_from =
   match find_end_from position with
-  | None -> ()
-  | Some new_position when new_position > position ->
-    move_to_position ~zed_context ~position ~new_position
+  | None -> None
+  | Some new_position when new_position > position -> Some new_position
   | Some _ (* already at end of group; move to next group *) ->
-    (match find_end_from (position + 1) with
-     | None -> ()
-     | Some new_position -> move_to_position ~zed_context ~position ~new_position)
+    find_end_from (position + 1)
 ;;
 
-let end_word_generic ~(word_kind : WORD_or_word.t) ~zed_context =
+let end_word_position ~(word_kind : WORD_or_word.t) ~zed_context =
   (* This implements the VIM [e] and [E] commands. *)
   let rope = Zed_edit.text (Zed_edit.edit zed_context) in
   let position = Zed_edit.position zed_context in
   let len = Zed_rope.length rope in
   if position >= len
-  then ()
+  then None
   else (
     let find_end_from start =
       if start >= len
@@ -561,7 +475,14 @@ let end_word_generic ~(word_kind : WORD_or_word.t) ~zed_context =
           in
           Some (group_end_forward_inclusive ~rope ~position:start ~in_group)))
     in
-    move_to_end_like_vim ~zed_context ~position ~find_end_from)
+    end_like_vim_position ~position ~find_end_from)
+;;
+
+let end_word_generic ~(word_kind : WORD_or_word.t) ~zed_context =
+  match end_word_position ~word_kind ~zed_context with
+  | None -> ()
+  | Some new_position ->
+    move_to_position ~zed_context ~position:(Zed_edit.position zed_context) ~new_position
 ;;
 
 let next_or_prev_word_generic
@@ -611,6 +532,14 @@ let prev_WORD ~zed_context =
   next_or_prev_word_generic ~forward_or_backward:Backward ~word_kind:WORD ~zed_context
 ;;
 
+let kill_prev_WORD ~zed_context =
+  if Zed_edit.position zed_context > 0
+  then (
+    Zed_edit.set_mark zed_context;
+    prev_WORD ~zed_context;
+    Zed_edit.kill zed_context)
+;;
+
 let next_word ~zed_context =
   next_or_prev_word_generic ~forward_or_backward:Forward ~word_kind:Word ~zed_context
 ;;
@@ -656,8 +585,24 @@ let next_word_emacs ~zed_context =
   next_or_prev_word_emacs ~forward_or_backward:Forward ~zed_context
 ;;
 
+let delete_next_word_emacs ~zed_context =
+  let position_before = Zed_edit.position zed_context in
+  next_word_emacs ~zed_context;
+  let position_after = Zed_edit.position zed_context in
+  if position_before < position_after
+  then Zed_edit.remove_prev zed_context (position_after - position_before)
+;;
+
 let prev_word_emacs ~zed_context =
   next_or_prev_word_emacs ~forward_or_backward:Backward ~zed_context
+;;
+
+let delete_prev_word_emacs ~zed_context =
+  let position_before = Zed_edit.position zed_context in
+  prev_word_emacs ~zed_context;
+  let position_after = Zed_edit.position zed_context in
+  if position_after < position_before
+  then Zed_edit.remove_next zed_context (position_before - position_after)
 ;;
 
 let zed_char_equal a b = Int.equal (Zed_char.compare a b) 0
@@ -665,11 +610,11 @@ let zed_char_equal a b = Int.equal (Zed_char.compare a b) 0
 module Till_or_find = struct
   (* [Till] is for [t] commands and [Find] if for vim [f] commands. *)
   type t =
-    | Till
+    | Till of { skip_adjacent_target : bool }
     | Find
 end
 
-let find_character_generic
+let find_character_position
   ~(till_or_find : Till_or_find.t)
   ~(forward_or_backward : Forward_or_backward.t)
   ~zed_context
@@ -694,24 +639,54 @@ let find_character_generic
   in
   let initialize_search_position i =
     match till_or_find with
-    | Till ->
+    | Till { skip_adjacent_target = true } ->
       (* NOTE: In [t] we advance twice when we begin search so that repeatedly pressing tx
          will jump to the next characters. *)
       update (update i)
-    | Find -> update i
+    | Till { skip_adjacent_target = false } | Find -> update i
   in
   match loop (initialize_search_position position) with
+  | None -> None
+  | Some new_position ->
+    (match till_or_find with
+     | Find -> Some new_position
+     | Till { skip_adjacent_target = (_ : bool) } ->
+       Some
+         (Forward_or_backward.update
+            (Forward_or_backward.flip forward_or_backward)
+            new_position))
+;;
+
+let find_character_generic ~till_or_find ~forward_or_backward ~zed_context ~char =
+  match find_character_position ~till_or_find ~forward_or_backward ~zed_context ~char with
   | None -> ()
   | Some new_position ->
-    let new_position =
-      match till_or_find with
-      | Find -> new_position
-      | Till ->
-        Forward_or_backward.update
-          (Forward_or_backward.flip forward_or_backward)
-          new_position
+    move_to_position ~zed_context ~position:(Zed_edit.position zed_context) ~new_position
+;;
+
+(* Like vim, this advances after toggling but never past the last character of the line. *)
+let toggle_case_of_next_char ~zed_context =
+  let rope = Zed_edit.text (Zed_edit.edit zed_context) in
+  let position = Zed_edit.position zed_context in
+  let newline = Zed_char.of_char '\n' in
+  let is_line_end i =
+    i >= Zed_rope.length rope || zed_char_equal (Zed_rope.get rope i) newline
+  in
+  match is_line_end position with
+  | true -> ()
+  | false ->
+    let current = Zed_rope.get rope position in
+    let toggled =
+      let lowered = Zed_char.lowercase current in
+      match zed_char_equal current lowered with
+      | true -> Zed_char.uppercase current
+      | false -> lowered
     in
-    move_to_position ~zed_context ~position ~new_position
+    (match zed_char_equal current toggled with
+     | true -> (Zed_edit.get_action `next_char) zed_context
+     | false -> Zed_edit.replace zed_context 1 (Zed_rope.singleton toggled));
+    if is_line_end (Zed_edit.position zed_context)
+    then (Zed_edit.get_action `prev_char) zed_context
 ;;
 
 let find_char_forward ~zed_context ~char =
@@ -732,7 +707,7 @@ let find_char_backward ~zed_context ~char =
 
 let till_char_forward ~zed_context ~char =
   find_character_generic
-    ~till_or_find:Till
+    ~till_or_find:(Till { skip_adjacent_target = true })
     ~forward_or_backward:Forward
     ~zed_context
     ~char
@@ -740,7 +715,7 @@ let till_char_forward ~zed_context ~char =
 
 let till_char_backward ~zed_context ~char =
   find_character_generic
-    ~till_or_find:Till
+    ~till_or_find:(Till { skip_adjacent_target = true })
     ~forward_or_backward:Backward
     ~zed_context
     ~char
@@ -772,11 +747,46 @@ let execute_vim_text_object_command ~zed_context (command : Vim_text_object_comm
     ~f:(delete_text_object ~zed_context)
 ;;
 
+let kill_inclusive_to ~zed_context ~stop =
+  Option.iter stop ~f:(fun stop ->
+    let start = Zed_edit.position zed_context in
+    delete_text_object ~zed_context { Text_object.start; stop = stop + 1 })
+;;
+
+let kill_to_end_of_word ~zed_context =
+  kill_inclusive_to
+    ~zed_context
+    ~stop:(end_word_position ~word_kind:WORD_or_word.Word ~zed_context)
+;;
+
+let kill_find_char_forward ~zed_context ~char =
+  kill_inclusive_to
+    ~zed_context
+    ~stop:
+      (find_character_position
+         ~till_or_find:Find
+         ~forward_or_backward:Forward
+         ~zed_context
+         ~char)
+;;
+
+let kill_till_char_forward ~zed_context ~char =
+  kill_inclusive_to
+    ~zed_context
+    ~stop:
+      (find_character_position
+         ~till_or_find:(Till { skip_adjacent_target = false })
+         ~forward_or_backward:Forward
+         ~zed_context
+         ~char)
+;;
+
 module State_manager = struct
   module Model = struct
     type t =
       { update_count : int
       ; ideal_visual_column : int
+      ; cursor_affinity : Cursor_affinity.t
       ; scroll_offset : int
       }
   end
@@ -805,74 +815,120 @@ module State_manager = struct
     (action : Action.t)
     =
     let update_count = succ model.update_count in
-    let get_visual_lines () =
+    let get_layout () =
       match input with
       | Inactive -> None
       | Active { zed_context; width; _ } ->
         let ~text, .. = compute_text ~zed_context in
-        Some (wrap_text ~text ~max_width:width)
+        Some (Layout.create ~text ~width)
     in
-    let lines_before = get_visual_lines () in
-    let () =
+    let visual_lines_before = Option.map (get_layout ()) ~f:Layout.visual_line_count in
+    let cursor_affinity =
       match action with
       | Send_actions actions ->
-        let apply_action action =
-          match input with
-          | Inactive -> ()
-          | Active { zed_context; width; max_height = _ } ->
-            (match Editor_action.to_zed_action action with
-             | `Forward_to_zed action -> (Zed.Zed_edit.get_action action) zed_context
-             | `Custom `prev_line ->
-               prev_line
-                 ~ideal_visual_column:model.ideal_visual_column
-                 ~width
-                 ~zed_context
-             | `Custom `next_line ->
-               next_line
-                 ~ideal_visual_column:model.ideal_visual_column
-                 ~width
-                 ~zed_context
-             | `Custom `goto_first_non_whitespace_character_in_line ->
-               goto_first_non_whitespace_character_in_line ~zed_context
-             | `Custom `kill_next_char ->
-               (Zed.Zed_edit.get_action `set_mark) zed_context;
-               (Zed.Zed_edit.get_action `next_char) zed_context;
-               (Zed.Zed_edit.get_action `kill) zed_context
-             | `Custom (`replace_char s) ->
-               (Zed.Zed_edit.get_action `delete_next_char) zed_context;
-               (Zed.Zed_edit.get_action (`insert s)) zed_context;
-               (Zed.Zed_edit.get_action `prev_char) zed_context
-             | `Custom `clear -> clear ~zed_context
-             | `Custom `next_word_emacs -> next_word_emacs ~zed_context
-             | `Custom `prev_word_emacs -> prev_word_emacs ~zed_context
-             | `Custom `next_word_vim -> next_word ~zed_context
-             | `Custom `prev_word_vim -> prev_word ~zed_context
-             | `Custom `next_WORD -> next_WORD ~zed_context
-             | `Custom `prev_WORD -> prev_WORD ~zed_context
-             | `Custom `end_word -> end_word ~zed_context
-             | `Custom `end_WORD -> end_WORD ~zed_context
-             | `Custom (`find_char_forward c) -> find_char_forward ~zed_context ~char:c
-             | `Custom (`find_char_backward c) -> find_char_backward ~zed_context ~char:c
-             | `Custom (`till_char_forward c) -> till_char_forward ~zed_context ~char:c
-             | `Custom (`till_char_backward c) -> till_char_backward ~zed_context ~char:c
-             | `Custom (`execute_vim_text_object_command command) ->
-               execute_vim_text_object_command ~zed_context command
-             | `Custom `prev_char_in_line ->
-               if Zed_edit.at_bol zed_context
-               then ()
-               else (Zed.Zed_edit.get_action `prev_char) zed_context)
-        in
-        Nonempty_list.iter actions ~f:apply_action
+        Nonempty_list.fold
+          actions
+          ~init:model.cursor_affinity
+          ~f:(fun cursor_affinity action ->
+            match input with
+            | Inactive -> cursor_affinity
+            | Active { zed_context; width; max_height = _ } ->
+              (match Editor_action.to_zed_action action with
+               | `Custom `prev_line ->
+                 move_vertical
+                   ~zed_context
+                   ~width
+                   ~cursor_affinity
+                   ~ideal_visual_column:model.ideal_visual_column
+                   ~direction:`Up
+               | `Custom `next_line ->
+                 move_vertical
+                   ~zed_context
+                   ~width
+                   ~cursor_affinity
+                   ~ideal_visual_column:model.ideal_visual_column
+                   ~direction:`Down
+               | `Custom `prev_char ->
+                 move_character
+                   ~zed_context
+                   ~cursor_affinity
+                   ~direction:`Left
+                   ~within_logical_line:false
+               | `Custom `next_char ->
+                 move_character
+                   ~zed_context
+                   ~cursor_affinity
+                   ~direction:`Right
+                   ~within_logical_line:false
+               | `Custom `prev_char_in_line ->
+                 move_character
+                   ~zed_context
+                   ~cursor_affinity
+                   ~direction:`Left
+                   ~within_logical_line:true
+               | editor_action ->
+                 (match editor_action with
+                  | `Forward_to_zed action -> (Zed.Zed_edit.get_action action) zed_context
+                  | `Custom `goto_first_non_whitespace_character_in_line ->
+                    goto_first_non_whitespace_character_in_line ~zed_context
+                  | `Custom `kill_next_char ->
+                    (Zed.Zed_edit.get_action `set_mark) zed_context;
+                    (Zed.Zed_edit.get_action `next_char) zed_context;
+                    (Zed.Zed_edit.get_action `kill) zed_context
+                  | `Custom (`replace_char s) ->
+                    (Zed.Zed_edit.get_action `delete_next_char) zed_context;
+                    (Zed.Zed_edit.get_action (`insert s)) zed_context;
+                    (Zed.Zed_edit.get_action `prev_char) zed_context
+                  | `Custom (`replace_range (start, length, replacement)) ->
+                    Zed.Zed_edit.goto zed_context start;
+                    Zed.Zed_edit.replace
+                      zed_context
+                      length
+                      (Zed.Zed_rope.of_string replacement)
+                  | `Custom `toggle_case_of_next_char ->
+                    toggle_case_of_next_char ~zed_context
+                  | `Custom `clear -> clear ~zed_context
+                  | `Custom `next_word_emacs -> next_word_emacs ~zed_context
+                  | `Custom `prev_word_emacs -> prev_word_emacs ~zed_context
+                  | `Custom `delete_next_word_emacs -> delete_next_word_emacs ~zed_context
+                  | `Custom `delete_prev_word_emacs -> delete_prev_word_emacs ~zed_context
+                  | `Custom `kill_prev_WORD -> kill_prev_WORD ~zed_context
+                  | `Custom `next_word_vim -> next_word ~zed_context
+                  | `Custom `prev_word_vim -> prev_word ~zed_context
+                  | `Custom `next_WORD -> next_WORD ~zed_context
+                  | `Custom `prev_WORD -> prev_WORD ~zed_context
+                  | `Custom `end_word -> end_word ~zed_context
+                  | `Custom `end_WORD -> end_WORD ~zed_context
+                  | `Custom (`find_char_forward c) ->
+                    find_char_forward ~zed_context ~char:c
+                  | `Custom (`find_char_backward c) ->
+                    find_char_backward ~zed_context ~char:c
+                  | `Custom (`till_char_forward c) ->
+                    till_char_forward ~zed_context ~char:c
+                  | `Custom (`till_char_backward c) ->
+                    till_char_backward ~zed_context ~char:c
+                  | `Custom `kill_to_end_of_word -> kill_to_end_of_word ~zed_context
+                  | `Custom (`kill_find_char_forward c) ->
+                    kill_find_char_forward ~zed_context ~char:c
+                  | `Custom (`kill_till_char_forward c) ->
+                    kill_till_char_forward ~zed_context ~char:c
+                  | `Custom (`execute_vim_text_object_command command) ->
+                    execute_vim_text_object_command ~zed_context command
+                  | `Custom
+                      ( `prev_line
+                      | `next_line
+                      | `prev_char
+                      | `next_char
+                      | `prev_char_in_line ) -> assert false);
+                 Cursor_affinity.After))
       | Set_text text ->
         (match input with
          | Inactive -> ()
          | Active { zed_context; width = _; max_height = _ } ->
            let rope = Zed.Zed_rope.of_string text in
-           Zed.Zed_edit.set_text_and_forget_history zed_context rope)
-      | Dimensions_changed ->
-        (* NOTE: When dimensions change, we don't update the text editor state, we solely
-           let the other parts of the apply action function re-update. *)
-        ()
+           Zed.Zed_edit.set_text_and_forget_history zed_context rope);
+        Cursor_affinity.After
+      | Dimensions_changed -> model.cursor_affinity
     in
     let ideal_visual_column =
       let should_update_ideal_visual_column =
@@ -896,7 +952,8 @@ module State_manager = struct
          | Active { zed_context; width; max_height = _ } ->
            let%tydi { visual_column; _ } =
              let ~text, .. = compute_text ~zed_context in
-             compute_cursor ~zed_context ~text ~width
+             let layout = Layout.create ~text ~width in
+             compute_cursor ~zed_context ~layout ~cursor_affinity
            in
            visual_column)
     in
@@ -905,7 +962,10 @@ module State_manager = struct
       | Inactive -> model.scroll_offset
       | Active { zed_context; width; max_height } ->
         let ~text, .. = compute_text ~zed_context in
-        let%tydi { visual_line; _ } = compute_cursor ~zed_context ~text ~width in
+        let layout = Layout.create ~text ~width in
+        let%tydi { visual_line; _ } =
+          compute_cursor ~zed_context ~layout ~cursor_affinity
+        in
         let current_offset = model.scroll_offset in
         let scroll_offset =
           ensure_cursor_visible ~visual_line ~scroll_offset:current_offset ~max_height
@@ -918,26 +978,22 @@ module State_manager = struct
           | 0 -> current_offset
           | _ ->
             (match
-               let%map.Option lines_after = get_visual_lines ()
-               and lines_before
+               let%map.Option layout_after = get_layout ()
+               and visual_lines_before
                and max_height =
                  match input with
                  | Inactive -> None
                  | Active { max_height; _ } -> Some max_height
                in
-               let num_lines_before = List.length lines_before
-               and num_lines_after = List.length lines_after in
-               let diff =
-                 match num_lines_after > max_height with
-                 | false -> 0
-                 | true -> Int.max 0 (num_lines_before - num_lines_after)
-               in
-               diff
+               let visual_lines_after = Layout.visual_line_count layout_after in
+               if visual_lines_after > max_height
+               then Int.max 0 (visual_lines_before - visual_lines_after)
+               else 0
              with
              | None -> current_offset
              | Some diff -> current_offset - diff))
     in
-    { Model.update_count; ideal_visual_column; scroll_offset }
+    { Model.update_count; ideal_visual_column; cursor_affinity; scroll_offset }
   ;;
 end
 
@@ -951,9 +1007,14 @@ let component
   (local_ graph)
   =
   let path_id = Bonsai.path graph in
+  let marker_color =
+    Bonsai_term_color_scheme.color'
+      (Bonsai.return Bonsai_term_color_scheme.Overlay1)
+      graph
+  in
   let width =
     let%arr width in
-    Int.max width maximum_character_size
+    Layout.effective_width (Int.max 6 width - 1)
   in
   let max_height =
     let%arr max_height in
@@ -972,6 +1033,7 @@ let component
       ~default_model:
         { State_manager.Model.update_count = 0
         ; ideal_visual_column = 0
+        ; cursor_affinity = After
         ; scroll_offset = 0
         }
       ~apply_action:State_manager.apply_action
@@ -989,7 +1051,14 @@ let component
       (let%arr inject in
        fun (_ : int * int) -> inject Dimensions_changed)
     graph;
-  let%sub { update_count = count; ideal_visual_column = _; scroll_offset } = model in
+  let%sub { update_count = count
+          ; ideal_visual_column = _
+          ; cursor_affinity
+          ; scroll_offset
+          }
+    =
+    model
+  in
   let send_actions =
     let%arr inject in
     fun actions -> inject (Send_actions actions)
@@ -1003,17 +1072,26 @@ let component
     let _ = count in
     compute_text ~zed_context
   in
+  let layout =
+    let%arr text and width in
+    Layout.create ~text ~width
+  in
   let cursor =
-    let%arr zed_context and count and text and width in
+    let%arr zed_context and layout and count and cursor_affinity in
     let _ = count in
-    let cursor = compute_cursor ~zed_context ~text ~width in
+    let cursor = compute_cursor ~zed_context ~layout ~cursor_affinity in
     { cursor with visual_line = Int.max 0 cursor.visual_line }
   in
   let full_view =
     let full_view =
-      let%arr text and text_attrs and width and highlights in
-      let wrapped_lines = wrap_text ~text ~max_width:width in
-      render_wrapped_lines ~wrapped_lines ~text_attrs ~highlights:(highlights text)
+      let%arr text and text_attrs and layout and width and marker_color and highlights in
+      render_layout
+        ~text
+        ~layout
+        ~width
+        ~text_attrs
+        ~marker_color
+        ~highlights:(highlights text)
     in
     let%arr full_view
     and { visual_column; visual_line; _ } = cursor
@@ -1126,6 +1204,8 @@ module Vim = struct
         | Find_char_backward
         | Till_char_forward
         | Till_char_backward
+        | Delete_find_char_forward
+        | Delete_till_char_forward
       [@@deriving sexp_of]
     end
 
@@ -1143,9 +1223,33 @@ module Vim = struct
     [@@deriving sexp_of]
   end
 
+  module Char_search = struct
+    type t =
+      | Find_forward of char
+      | Find_backward of char
+      | Till_forward of char
+      | Till_backward of char
+    [@@deriving sexp_of]
+
+    let to_action : t -> Action.t = function
+      | Find_forward char -> Find_char_forward char
+      | Find_backward char -> Find_char_backward char
+      | Till_forward char -> Till_char_forward char
+      | Till_backward char -> Till_char_backward char
+    ;;
+
+    let reverse = function
+      | Find_forward char -> Find_backward char
+      | Find_backward char -> Find_forward char
+      | Till_forward char -> Till_backward char
+      | Till_backward char -> Till_forward char
+    ;;
+  end
+
   type t =
     { handler : (Event.t -> Captured_or_ignored.t Effect.t) Bonsai.t
     ; mode : Mode.t Bonsai.t
+    ; awaiting_next_key : bool Bonsai.t
     }
 
   module Model = struct
@@ -1153,6 +1257,7 @@ module Vim = struct
       { mode : Mode.t
       ; command_state : Command_state.t
       ; last_yank_type : Yank_type.t
+      ; last_char_search : Char_search.t option
       }
 
     module Input = struct
@@ -1168,8 +1273,13 @@ module Vim = struct
     let command_state_after_vim_command
       (command : Vim_text_object_command.t)
       last_yank_type
+      model
       =
-      { mode = mode_after_vim_command command; command_state = None; last_yank_type }
+      { model with
+        mode = mode_after_vim_command command
+      ; command_state = None
+      ; last_yank_type
+      }
     ;;
 
     let vim_text_object_command pending target =
@@ -1195,7 +1305,7 @@ module Vim = struct
       in
       let captured model = model, Captured_or_ignored.captured () in
       let ignored model = model, Captured_or_ignored.ignored in
-      let%tydi { mode; command_state; last_yank_type } = model in
+      let%tydi { mode; command_state; last_yank_type; last_char_search } = model in
       match mode, event with
       (* Insert mode handling *)
       | Insert, Key_press { key = Escape; mods = [] } ->
@@ -1203,7 +1313,7 @@ module Vim = struct
            gradually move your cursor backwards because pressing [esc] will put you into
            normal mode, but _also_ move your cursor backwards! *)
         send_action Prev_char_in_line;
-        captured { mode = Normal; command_state = None; last_yank_type }
+        captured { model with mode = Normal; command_state = None }
       | Insert, Key_press { key = ASCII c; mods = [] } ->
         send_action (Insert (Char.to_string c));
         captured model
@@ -1277,6 +1387,18 @@ module Vim = struct
          | None, 'T' ->
            captured
              { model with command_state = Waiting_for_second_char Till_char_backward }
+         | None, ';' ->
+           (match last_char_search with
+            | None -> ignored model
+            | Some char_search ->
+              send_action (Char_search.to_action char_search);
+              captured model)
+         | None, ',' ->
+           (match last_char_search with
+            | None -> ignored model
+            | Some char_search ->
+              send_action (Char_search.to_action (Char_search.reverse char_search));
+              captured model)
          | None, '0' ->
            send_action Goto_bol;
            captured model
@@ -1307,13 +1429,15 @@ module Vim = struct
          | None, 'S' ->
            send_action Goto_bol;
            send_action Kill_next_line;
-           captured { mode = Insert; command_state = None; last_yank_type = Line }
+           captured
+             { model with mode = Insert; command_state = None; last_yank_type = Line }
          | None, 'D' ->
            send_action Kill_next_line;
            captured { model with last_yank_type = Char }
          | None, 'C' ->
            send_action Kill_next_line;
-           captured { mode = Insert; command_state = None; last_yank_type = Char }
+           captured
+             { model with mode = Insert; command_state = None; last_yank_type = Char }
          | None, 'O' ->
            send_action Goto_bol;
            send_action (Insert "\n");
@@ -1367,23 +1491,44 @@ module Vim = struct
            captured { model with command_state = Waiting_for_second_char Goto_bot }
          | None, 'r' ->
            captured { model with command_state = Waiting_for_second_char Replace_char }
+         | None, '~' ->
+           send_action Toggle_case_of_next_char;
+           captured model
          (* Multi-character commands - second char *)
          | Waiting_for_second_char Delete, 'd' ->
            send_action Goto_bol;
            send_action Kill_next_line;
-           captured { mode = Normal; command_state = None; last_yank_type = Line }
+           captured
+             { model with mode = Normal; command_state = None; last_yank_type = Line }
          | Waiting_for_second_char Delete, 'b' ->
            send_action Kill_prev_word;
-           captured { mode = Normal; command_state = None; last_yank_type = Char }
+           captured
+             { model with mode = Normal; command_state = None; last_yank_type = Char }
          | Waiting_for_second_char Delete, '0' ->
            send_action Kill_prev_line;
-           captured { mode = Normal; command_state = None; last_yank_type = Char }
+           captured
+             { model with mode = Normal; command_state = None; last_yank_type = Char }
          | Waiting_for_second_char Delete, '$' ->
            send_action Kill_next_line;
-           captured { mode = Normal; command_state = None; last_yank_type = Char }
+           captured
+             { model with mode = Normal; command_state = None; last_yank_type = Char }
          | Waiting_for_second_char Delete, 'w' ->
            send_action Kill_next_word;
            captured { model with command_state = None }
+         | Waiting_for_second_char Delete, 'e' ->
+           send_action Kill_to_end_of_word;
+           captured
+             { model with mode = Normal; command_state = None; last_yank_type = Char }
+         | Waiting_for_second_char Delete, 'f' ->
+           captured
+             { model with
+               command_state = Waiting_for_second_char Delete_find_char_forward
+             }
+         | Waiting_for_second_char Delete, 't' ->
+           captured
+             { model with
+               command_state = Waiting_for_second_char Delete_till_char_forward
+             }
          | Waiting_for_second_char Delete, 'a' ->
            let pending : Command_state.Pending_text_object.t =
              { verb = Delete; adverb = Around }
@@ -1396,17 +1541,21 @@ module Vim = struct
            captured { model with command_state = Waiting_for_text_object_target pending }
          | Waiting_for_second_char Change, 'e' ->
            send_action Kill_next_word;
-           captured { mode = Insert; command_state = None; last_yank_type = Line }
+           captured
+             { model with mode = Insert; command_state = None; last_yank_type = Line }
          | Waiting_for_second_char Change, 'w' ->
            send_action Kill_next_word;
-           captured { mode = Insert; command_state = None; last_yank_type = Char }
+           captured
+             { model with mode = Insert; command_state = None; last_yank_type = Char }
          | Waiting_for_second_char Change, 'b' ->
            send_action Kill_prev_word;
-           captured { mode = Insert; command_state = None; last_yank_type = Char }
+           captured
+             { model with mode = Insert; command_state = None; last_yank_type = Char }
          | Waiting_for_second_char Change, 'c' ->
            send_action Goto_bol;
            send_action Kill_next_line;
-           captured { mode = Insert; command_state = None; last_yank_type = Line }
+           captured
+             { model with mode = Insert; command_state = None; last_yank_type = Line }
          | Waiting_for_second_char Change, 'a' ->
            let pending : Command_state.Pending_text_object.t =
              { verb = Change; adverb = Around }
@@ -1425,22 +1574,48 @@ module Vim = struct
            captured { model with command_state = None }
          | Waiting_for_second_char Find_char_forward, c ->
            send_action (Find_char_forward c);
-           captured { model with command_state = None }
+           captured
+             { model with command_state = None; last_char_search = Some (Find_forward c) }
          | Waiting_for_second_char Find_char_backward, c ->
            send_action (Find_char_backward c);
-           captured { model with command_state = None }
+           captured
+             { model with
+               command_state = None
+             ; last_char_search = Some (Find_backward c)
+             }
          | Waiting_for_second_char Till_char_forward, c ->
            send_action (Till_char_forward c);
-           captured { model with command_state = None }
+           captured
+             { model with command_state = None; last_char_search = Some (Till_forward c) }
          | Waiting_for_second_char Till_char_backward, c ->
            send_action (Till_char_backward c);
-           captured { model with command_state = None }
+           captured
+             { model with
+               command_state = None
+             ; last_char_search = Some (Till_backward c)
+             }
+         | Waiting_for_second_char Delete_find_char_forward, c ->
+           send_action (Kill_find_char_forward c);
+           captured
+             { mode = Normal
+             ; command_state = None
+             ; last_yank_type = Char
+             ; last_char_search = Some (Find_forward c)
+             }
+         | Waiting_for_second_char Delete_till_char_forward, c ->
+           send_action (Kill_till_char_forward c);
+           captured
+             { mode = Normal
+             ; command_state = None
+             ; last_yank_type = Char
+             ; last_char_search = Some (Till_forward c)
+             }
          | Waiting_for_text_object_target pending, target_char ->
            (match Vim_text_object_command.Target.of_char target_char with
             | Some target ->
               let command = vim_text_object_command pending target in
               send_action (Vim_text_object_command command);
-              captured (command_state_after_vim_command command Char)
+              captured (command_state_after_vim_command command Char model)
             | None -> captured { model with command_state = None })
          (* Cancel multi-character command on any other key *)
          | Waiting_for_second_char _, _ -> captured { model with command_state = None }
@@ -1501,7 +1676,7 @@ module Vim = struct
 
   let vim_keybindings_handler
     :  default_mode:Mode.t -> (Action.t Nonempty_list.t -> unit Effect.t) Bonsai.t
-    -> local_ Bonsai.graph -> t
+    -> Bonsai.graph @ local -> t
     =
     fun ~default_mode send_actions (local_ graph) ->
     let send_action =
@@ -1516,23 +1691,37 @@ module Vim = struct
          handled. *)
       Bonsai.actor_with_input
         ~default_model:
-          { Model.mode = default_mode; command_state = None; last_yank_type = Char }
+          { Model.mode = default_mode
+          ; command_state = None
+          ; last_yank_type = Char
+          ; last_char_search = None
+          }
         ~recv:Model.recv
         (let%arr send_action in
          { Model.Input.send_action })
         graph
     in
     let mode =
-      let%arr { mode; command_state = _; last_yank_type = _ } = model in
+      let%arr { mode; command_state = _; last_yank_type = _; last_char_search = _ } =
+        model
+      in
       mode
     in
-    { mode; handler }
+    let awaiting_next_key =
+      let%arr { mode = _; command_state; last_yank_type = _; last_char_search = _ } =
+        model
+      in
+      match command_state with
+      | None -> false
+      | Waiting_for_second_char _ | Waiting_for_text_object_target _ -> true
+    in
+    { mode; handler; awaiting_next_key }
   ;;
 end
 
 module Emacs = struct
   let emacs_keybindings_handler
-    :  (Action.t Nonempty_list.t -> unit Effect.t) Bonsai.t -> local_ Bonsai.graph
+    :  (Action.t Nonempty_list.t -> unit Effect.t) Bonsai.t -> Bonsai.graph @ local
     -> (Event.t -> Captured_or_ignored.t Effect.t) Bonsai.t
     =
     fun send_actions (local_ _graph) ->
@@ -1569,7 +1758,7 @@ module Emacs = struct
       | Key_press { key = Delete; mods = [ Ctrl ] }
       | Key_press { key = ASCII 'd'; mods = [ Meta ] } -> send_action Kill_next_word
       | Key_press { key = ASCII 'W'; mods = [ Ctrl ] }
-      | Key_press { key = Backspace; mods = [ Ctrl ] }
+      | Key_press { key = Backspace; mods = [ Ctrl ] } -> send_action Kill_prev_WORD
       | Key_press { key = Backspace; mods = [ Meta ] } -> send_action Kill_prev_word
       (* Document navigation *)
       | Key_press { key = ASCII '<'; mods = [ Meta; Shift ] } -> send_action Goto_bot
@@ -1622,10 +1811,13 @@ let restrict_to_single_line send_actions (actions : Action.t Nonempty_list.t) =
       | Delete_prev_word
       | Kill_next_word
       | Kill_prev_word
+      | Kill_prev_WORD
       | Yank
       | Undo
       | Clear
       | Replace_char _
+      | Replace_range _
+      | Toggle_case_of_next_char
       | Goto_first_non_whitespace_character_in_line
       | Next_word_vim
       | Prev_word_vim
@@ -1637,6 +1829,9 @@ let restrict_to_single_line send_actions (actions : Action.t Nonempty_list.t) =
       | Find_char_backward _
       | Till_char_forward _
       | Till_char_backward _
+      | Kill_to_end_of_word
+      | Kill_find_char_forward _
+      | Kill_till_char_forward _
       | Vim_text_object_command _ -> true)
   in
   match actions with
@@ -1652,8 +1847,8 @@ module Buffer_and_apply_paste_events_in_bulk = struct
       editor only when it sees that the paste has finished. *)
   let f
     :  send_actions:(Action.t Nonempty_list.t -> unit Effect.t) Bonsai.t
-    -> handler:(Event.t -> Captured_or_ignored.t Effect.t) Bonsai.t -> local_ Bonsai.graph
-    -> (Event.t -> Captured_or_ignored.t Effect.t) Bonsai.t
+    -> handler:(Event.t -> Captured_or_ignored.t Effect.t) Bonsai.t
+    -> Bonsai.graph @ local -> (Event.t -> Captured_or_ignored.t Effect.t) Bonsai.t
     =
     fun ~send_actions ~handler (local_ graph) ->
     let open struct
@@ -1771,5 +1966,5 @@ module Buffer_and_apply_paste_events_in_bulk = struct
 end
 
 module For_testing = struct
-  let wrap_text = wrap_text
+  module Layout = Layout
 end

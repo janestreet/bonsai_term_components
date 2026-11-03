@@ -2,5 +2,5 @@ open! Core
 open Bonsai_term
 
 val component
-  :  local_ Bonsai_term.Bonsai.graph
+  :  Bonsai_term.Bonsai.graph @ local
   -> (?attrs:Attr.t list -> string -> View.t) Bonsai_term.Bonsai.t

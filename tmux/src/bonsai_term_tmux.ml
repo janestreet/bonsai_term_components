@@ -21,7 +21,17 @@ module Real_tmux = struct
   type t = Tmux.t
 
   let create ?extra_args ?env ?mouse ?working_dir ~width ~height ~command () =
-    Tmux.create ?env ?extra_args ?mouse ?working_dir ~size:{ width; height } ~command ()
+    (* Our renderer ignores hyperlinks. The hyperlink-enabled tmux can truncate long URLs
+       and the following color codes in [capture-pane], corrupting the display. *)
+    Tmux.create
+      ?env
+      ?extra_args
+      ?mouse
+      ?working_dir
+      ~support_hyperlinks:false
+      ~size:{ width; height }
+      ~command
+      ()
   ;;
 
   let attach = Tmux.attach
@@ -201,6 +211,10 @@ let key_of_event : mouse:Mouse.t option -> Event.t -> Tmux.Key.t option =
   | Key_press { key = ASCII 'X'; mods = [ Ctrl ] } -> Some (`Ctrl `x)
   | Key_press { key = ASCII 'Y'; mods = [ Ctrl ] } -> Some (`Ctrl `y)
   | Key_press { key = ASCII 'Z'; mods = [ Ctrl ] } -> Some (`Ctrl `z)
+  (* Ctrl-Space arrives from the terminal as NUL (0x00), which notty decodes as Ctrl-@.
+     [Jane_term_types.Key] has no constructor for it, so send tmux's "C-@" key name, which
+     tmux delivers to the embedded program as NUL. *)
+  | Key_press { key = ASCII ('@' | ' '); mods = [ Ctrl ] } -> Some (`Raw_escape "C-@")
   (* -- Meta (Alt) ----------------------------------------------------------- *)
   | Key_press { key; mods = [ Meta ] } ->
     basic_of_event_key key |> Option.map ~f:(fun basic -> `Alt basic)

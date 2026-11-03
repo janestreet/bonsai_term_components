@@ -104,6 +104,6 @@ module Make (Key : Key) (Size : Size) : sig
     -> ?on_leaf_select:(Key.t Nonempty_list.t -> unit Effect.t) Bonsai.t
     -> total_size:Size.t Bonsai.t
     -> nodes:Tree_node.t Key.Map.t Bonsai.t
-    -> local_ Bonsai.graph
+    -> Bonsai.graph @ local
     -> view:View.t Bonsai.t * handler:(Event.t -> unit Effect.t) Bonsai.t
 end

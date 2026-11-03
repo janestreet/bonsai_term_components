@@ -16,3 +16,13 @@ val render
   -> ?fill_width:Fill_width.t
   -> Ansi_text.t
   -> View.t
+
+(** Like [render], but returns each line as a list of [(text, attrs)] runs instead of a
+    composed view. Useful when the caller wants to re-render the styled text itself, e.g.
+    to make it selectable. The rendered runs match what [render] would draw. *)
+val to_lines_of_segments
+  :  ?bg:Bonsai_term_color_scheme.t
+  -> ?flavor:Bonsai_term_color_scheme.Flavor.t
+  -> ?fill_width:Fill_width.t
+  -> Ansi_text.t
+  -> (string * Attr.t list) list list

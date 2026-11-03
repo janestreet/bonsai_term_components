@@ -1,6 +1,7 @@
 (library
  (name bonsai_term_text_editor)
  (public_name bonsai_term_components.text_editor)
- (libraries bonsai bonsai_term core core_kernel.reversed_list zed)
+ (libraries bonsai_term bonsai_term_color_scheme core
+   core_kernel.reversed_list zed)
  (preprocess
   (pps ppx_jane bonsai.ppx_bonsai)))

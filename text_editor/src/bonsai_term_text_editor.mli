@@ -41,10 +41,18 @@ module Action : sig
     | Delete_prev_word
     | Kill_next_word
     | Kill_prev_word
+    | Kill_prev_WORD
     | Yank
     | Undo
     | Clear
     | Replace_char of string
+    | Replace_range of
+        { start : int
+        ; length : int
+        ; replacement : string
+        }
+    (** Atomically replaces a Unicode code-point range, records one undo checkpoint, and
+        leaves the cursor after the replacement. *)
     | Prev_char_in_line
     (* WORD movements (whitespace-separated) - vim B, W, E *)
     | Next_word_vim
@@ -58,6 +66,13 @@ module Action : sig
     | Find_char_backward of char
     | Till_char_forward of char
     | Till_char_backward of char
+    | Toggle_case_of_next_char
+    | Kill_to_end_of_word
+    (** Deletes through the character [End_word] would move to, inclusive. Unlike
+        [Kill_next_word], this stops at the end of a word rather than at the start of the
+        next one. *)
+    | Kill_find_char_forward of char
+    | Kill_till_char_forward of char
     | Vim_text_object_command of Vim_text_object_command.t
   [@@deriving sexp_of]
 end
@@ -129,8 +144,8 @@ type t = private
     emphasize special tokens); ranges that wrap across visual lines are styled on every
     line they touch. There is no further syntax highlighting support.
 
-    [width] The editor will attempt to have a width of [width] and will start wrapping
-    lines when a line reaches [width].
+    [width] is the total editor width, with a minimum of six cells. One cell is reserved
+    for the cursor gutter, and text wraps within the remaining [width - 1] cells.
 
     [max_height]. The text editor's height will be [min (height view) max_height]. If
     there are more lines visually in the editor than max_height, the element will start
@@ -142,7 +157,7 @@ val component
   -> text_attrs:Attr.t list Bonsai.t
   -> width:int Bonsai.t
   -> max_height:int Bonsai.t
-  -> local_ Bonsai.graph
+  -> Bonsai.graph @ local
   -> t
 
 val default_keybindings_handler
@@ -161,19 +176,23 @@ module Vim : sig
   type t = private
     { handler : (Event.t -> Captured_or_ignored.t Effect.t) Bonsai.t
     ; mode : Mode.t Bonsai.t
+    ; awaiting_next_key : bool Bonsai.t
+    (** True while a multi-key normal-mode command (e.g. [f], [d], [r]) is waiting for its
+        next key. Wrappers that intercept normal-mode keys such as [j]/[k] should let them
+        through to the editor while this is set. *)
     }
 
   val vim_keybindings_handler
     :  default_mode:Mode.t
     -> (Action.t Nonempty_list.t -> unit Effect.t) Bonsai.t
-    -> local_ Bonsai.graph
+    -> Bonsai.graph @ local
     -> t
 end
 
 module Emacs : sig
   val emacs_keybindings_handler
     :  (Action.t Nonempty_list.t -> unit Effect.t) Bonsai.t
-    -> local_ Bonsai.graph
+    -> Bonsai.graph @ local
     -> (Event.t -> Captured_or_ignored.t Effect.t) Bonsai.t
 end
 
@@ -194,13 +213,10 @@ module Buffer_and_apply_paste_events_in_bulk : sig
   val f
     :  send_actions:(Action.t Nonempty_list.t -> unit Effect.t) Bonsai.t
     -> handler:(Event.t -> Captured_or_ignored.t Effect.t) Bonsai.t
-    -> local_ Bonsai.graph
+    -> Bonsai.graph @ local
     -> (Event.t -> Captured_or_ignored.t Effect.t) Bonsai.t
 end
 
 module For_testing : sig
-  val wrap_text
-    :  text:string
-    -> max_width:int
-    -> ([ `Wrapped | `Not_wrapped ] * string) list
+  module Layout : module type of Layout
 end

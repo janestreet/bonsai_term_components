@@ -13,5 +13,5 @@ val component
   -> ?text_attrs:Attr.t list Bonsai.t
   -> ?default_model:string
   -> is_focused:bool Bonsai.t
-  -> local_ Bonsai.graph
+  -> Bonsai.graph @ local
   -> t Bonsai.t

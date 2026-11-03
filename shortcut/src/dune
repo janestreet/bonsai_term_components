@@ -1,0 +1,6 @@
+(library
+ (name bonsai_term_shortcut)
+ (public_name bonsai_term_components.shortcut)
+ (libraries bonsai_term core)
+ (preprocess
+  (pps ppx_jane)))

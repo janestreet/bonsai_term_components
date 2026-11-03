@@ -10,5 +10,5 @@ end
 val component
   :  ?kind:Kind.t
   -> ?attrs:Attr.t list Bonsai.t
-  -> local_ Bonsai.graph
+  -> Bonsai.graph @ local
   -> View.t Bonsai.t

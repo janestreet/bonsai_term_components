@@ -45,13 +45,13 @@ module With_id : sig
       rather than its region and path. *)
   val add_click_handler
     :  (module S with type t = 'id)
-    -> local_ Bonsai.graph
+    -> Bonsai.graph @ local
     -> ('id -> View.t -> on_click:unit Effect.t -> View.t) Bonsai.t
 
   (** Like [add_click_handler] but for right clicks (Right -> Release). *)
   val add_right_click_handler
     :  (module S with type t = 'id)
-    -> local_ Bonsai.graph
+    -> Bonsai.graph @ local
     -> ('id -> View.t -> on_right_click:unit Effect.t -> View.t) Bonsai.t
 end
 
@@ -65,29 +65,29 @@ end
 
     {[
       let ~view, ~handler = ... in
-      let handler = Aide_cli_click_handler.handler ~view ~handler graph in
+      let handler = Bonsai_term_click_handler.handler ~view ~handler graph in
       ~view, ~handler
     ]} *)
 val add_click_handler
-  :  local_ Bonsai.graph
+  :  Bonsai.graph @ local
   -> (View.t -> on_click:unit Effect.t -> View.t) Bonsai.t
 
 (** Like [add_click_handler], but the [on_click] callback receives a [Context.t], which
     includes information like the relative position of the click. *)
 val add_click_handler_with_context
-  :  local_ Bonsai.graph
+  :  Bonsai.graph @ local
   -> (View.t -> on_click:(Context.t -> unit Effect.t) -> View.t) Bonsai.t
 
 (** [add_right_click_handler] is like [add_click_handler] but for right clicks (Right ->
     Release). *)
 val add_right_click_handler
-  :  local_ Bonsai.graph
+  :  Bonsai.graph @ local
   -> (View.t -> on_right_click:unit Effect.t -> View.t) Bonsai.t
 
 (** Like [add_right_click_handler], but the [on_right_click] callback receives a
     [Context.t], which includes information like the relative position of the click. *)
 val add_right_click_handler_with_context
-  :  local_ Bonsai.graph
+  :  Bonsai.graph @ local
   -> (View.t -> on_right_click:(Context.t -> unit Effect.t) -> View.t) Bonsai.t
 
 (** In order for this library to work, you must add a call to [handler] at the top level
@@ -101,8 +101,18 @@ val add_right_click_handler_with_context
 val handler
   :  view:View.t Bonsai.t
   -> handler:(Event.t -> unit Effect.t) Bonsai.t
-  -> local_ Bonsai.graph
+  -> Bonsai.graph @ local
   -> (Event.t -> unit Effect.t) Bonsai.t
+
+(** All regions in [view] currently tagged with a (left-)click handler. Useful for editor
+    embeddings that surface clickable elements with native affordances (hover highlights,
+    tooltips, ...). *)
+val clickable_left_regions : View.t -> Region.t list
+
+(** Fire the topmost (paint-order) click handler containing [position], if any. For editor
+    embeddings: their native activation (RET or mouse-1 on an overlay) arrives as a
+    position, with no terminal press/release pair to run through [handler]. *)
+val maybe_handle_click : Position.t -> View.t -> Captured_or_ignored.t Effect.t
 
 (** [Custom_handler] generalizes click handling to arbitrary user-defined event types.
     Instead of being triggered by mouse clicks, handlers fire when the caller invokes
@@ -140,7 +150,7 @@ module Custom_handler : sig
     { create_handler :
         'id.
         (module With_id.S with type t = 'id)
-        -> local_ Bonsai.graph
+        -> Bonsai.graph @ local
         -> (id:'id
             -> item:'item
             -> on_event:(Context.t -> unit Effect.t)
@@ -150,6 +160,8 @@ module Custom_handler : sig
     (** [on_event] receives the [Position.t] that [maybe_handle] was called with,
         translated so it is relative to the top-left corner of the tagged view. *)
     ; maybe_handle : 'item -> Position.t -> View.t -> Captured_or_ignored.t Effect.t
+    ; regions : 'item -> View.t -> Region.t list
+    (** All regions in the view currently tagged with a handler for the given item. *)
     }
 
   val create_custom_handler : (module Comparable.S with type t = 'item) -> 'item t

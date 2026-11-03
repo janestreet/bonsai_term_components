@@ -1,0 +1,7 @@
+(library
+ (name bonsai_term_popover)
+ (public_name bonsai_term_components.popover)
+ (libraries bonsai_term bonsai_term_border_box bonsai_term_click_handler
+   bonsai_term_color_scheme bonsai_term_toplayer core)
+ (preprocess
+  (pps ppx_jane bonsai.ppx_bonsai)))

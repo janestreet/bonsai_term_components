@@ -1,0 +1,13 @@
+(library
+ (name bonsai_term_kitty_image)
+ (public_name bonsai_term_components.kitty_image)
+ (libraries async base64 bonsai_term core)
+ (preprocess
+  (pps ppx_jane bonsai.ppx_bonsai)))
+
+(rule
+ (targets row_column_diacritics.ml row_column_diacritics.mli)
+ (deps rowcolumn-diacritics.txt)
+ (action
+  (bash
+    "echo '(* Generated from rowcolumn-diacritics.txt. *)' > row_column_diacritics.mli; echo 'val t : int array' >> row_column_diacritics.mli; { echo '(* Generated from rowcolumn-diacritics.txt. *)'; echo 'let t ='; awk 'BEGIN { first = 1 } /^[[:space:]]*#/ || /^[[:space:]]*$/ { next } { if (first) { printf \"  [| 0x%s\\n\", $1; first = 0 } else { printf \"   ; 0x%s\\n\", $1 } }' %{deps}; echo '  |]'; echo ';;'; } > row_column_diacritics.ml")))

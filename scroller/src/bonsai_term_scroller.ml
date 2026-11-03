@@ -49,7 +49,7 @@ module Scroll_position = struct
     | Bottom
     | Percentage of Percent.t
     | All_visible
-  [@@deriving sexp_of]
+  [@@deriving sexp_of, equal]
 end
 
 type t =
@@ -140,7 +140,7 @@ let recv
                (match Time_ns.Span.O.(Time_ns.diff now last < time_interval) with
                 | true -> None
                 | false -> Some now))
-         | Not_g -> captured None
+         | Not_g -> ignored None
          | _ -> ignored last_time_g_was_pressed
        in
        let captured_or_ignored =
@@ -154,7 +154,7 @@ let use_less_keybindings
   (inject : Action.inner_action -> Captured_or_ignored.t Effect.t)
   : Captured_or_ignored.t Effect.t
   =
-  let%bind.Effect cancelled_g_press_capture_or_not =
+  let%bind.Effect (_ : Captured_or_ignored.t) =
     match event with
     | Key_press { key = ASCII 'g'; mods = [] } -> Captured_or_ignored.ignore
     | _ -> inject Not_g
@@ -196,8 +196,7 @@ let use_less_keybindings
       Captured_or_ignored.captured ()
     | _ -> Captured_or_ignored.ignore
   in
-  Effect.return
-    (Captured_or_ignored.any [ cancelled_g_press_capture_or_not; captured_or_not ])
+  Effect.return captured_or_not
 ;;
 
 let component

@@ -71,6 +71,30 @@ module Line_type = struct
     | Thick -> "┻"
     | Double -> "╩"
   ;;
+
+  let cross = function
+    | Thin | Round_corners -> "┼"
+    | Thick -> "╋"
+    | Double -> "╬"
+  ;;
+
+  let connector t ~up ~down ~left ~right =
+    match up, down, left, right with
+    | true, true, true, true -> Some (cross t)
+    | true, true, true, false -> Some (vertical_left t)
+    | true, true, false, true -> Some (vertical_right t)
+    | false, true, true, true -> Some (horizontal_down t)
+    | true, false, true, true -> Some (horizontal_up t)
+    | false, true, false, true -> Some (top_left t)
+    | false, true, true, false -> Some (top_right t)
+    | true, false, false, true -> Some (bottom_left t)
+    | true, false, true, false -> Some (bottom_right t)
+    | true, true, false, false -> Some (vertical_bar t)
+    | false, false, true, true -> Some (horizontal_bar t)
+    | true, false, false, false | false, true, false, false -> Some (vertical_bar t)
+    | false, false, true, false | false, false, false, true -> Some (horizontal_bar t)
+    | false, false, false, false -> None
+  ;;
 end
 
 let view'

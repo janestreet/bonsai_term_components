@@ -294,12 +294,41 @@ module State_machine = struct
   ;;
 end
 
+let regions_for_tag ~tag item view =
+  match View.Tag.find view ~id:tag item with
+  | None -> []
+  | Some regions_with_handlers ->
+    List.map
+      regions_with_handlers
+      ~f:(fun { Region_with_handler.region; on_click = _; path = _; identity = _ } ->
+        region)
+;;
+
+let clickable_left_regions view = regions_for_tag ~tag:button_tag () view
+
+(* Synthetic click dispatch for editor embeddings: their native activation (RET or mouse-1
+   on an overlay) arrives as a position, with no terminal press/release pair to run
+   through [handler]'s state machine. Fires the topmost (paint-order) click handler
+   containing [position], if any. *)
+let maybe_handle_click position view =
+  match State_machine.find_region_that_was_clicked_at_position view position ~item:() with
+  | None -> Captured_or_ignored.ignore
+  | Some region_with_handler ->
+    let relative_position =
+      { Position.x = position.Position.x - region_with_handler.region.x
+      ; y = position.Position.y - region_with_handler.region.y
+      }
+    in
+    let context = { Context.relative_position; absolute_position = position } in
+    Captured_or_ignored.capture (region_with_handler.on_click context)
+;;
+
 module Custom_handler = struct
   type 'item t =
     { create_handler :
         'id.
         (module With_id.S with type t = 'id)
-        -> local_ Bonsai.graph
+        -> Bonsai.graph @ local
         -> (id:'id
             -> item:'item
             -> on_event:(Context.t -> unit Effect.t)
@@ -307,6 +336,7 @@ module Custom_handler = struct
             -> View.t)
              Bonsai.t
     ; maybe_handle : 'item -> Position.t -> View.t -> Captured_or_ignored.t Effect.t
+    ; regions : 'item -> View.t -> Region.t list
     }
 
   let create_custom_handler (type item) (module Item : Comparable.S with type t = item)
@@ -329,7 +359,8 @@ module Custom_handler = struct
         let context = { Context.relative_position; absolute_position = position } in
         Captured_or_ignored.capture (region_with_handler.on_click context)
     in
-    { create_handler; maybe_handle }
+    let regions item view = regions_for_tag ~tag item view in
+    { create_handler; maybe_handle; regions }
   ;;
 end
 

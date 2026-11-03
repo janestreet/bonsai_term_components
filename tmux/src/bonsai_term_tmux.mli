@@ -96,7 +96,7 @@ val component
   -> ?active:bool Bonsai.t
   -> command:string Bonsai.t
   -> dimensions:Dimensions.t Bonsai.t
-  -> local_ Bonsai.graph
+  -> Bonsai.graph @ local
   -> t Bonsai.t
 
 (** The result of [attach_component]. Similar to [t] but without [reinstantiate_command],
@@ -126,5 +126,5 @@ val attach_component
          Bonsai.t
   -> session_id:Tmux.Session_id.t Bonsai.t
   -> dimensions:Dimensions.t Bonsai.t
-  -> local_ Bonsai.graph
+  -> Bonsai.graph @ local
   -> Attached.t Bonsai.t

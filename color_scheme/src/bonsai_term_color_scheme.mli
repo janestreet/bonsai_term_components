@@ -180,25 +180,25 @@ include
    and type Flavor.t = Catppuccin.Flavor.t
    and type comparator_witness = Catppuccin.comparator_witness
 
-val color' : t Bonsai.t -> local_ Bonsai.graph -> Attr.Color.t Bonsai.t
+val color' : t Bonsai.t -> Bonsai.graph @ local -> Attr.Color.t Bonsai.t
 
 (** The current color-scheme flavor. If no surrounding [set_flavor_within] or
     [set_flavor_within_app] has set a flavor, this defaults to the user's
-    [BONSAI_TERM_COLOR_SCHEME] environment variable when it names a known [Flavor_name.t],
-    or [Mocha.flavor] otherwise. *)
-val flavor : local_ Bonsai.graph -> Flavor.t Bonsai.t
+    [BONSAI_TERM_COLOR_SCHEME] environment variable when it names a known [Flavor_name.t]
+    or points at a loadable [Theme_file], or [Mocha.flavor] otherwise. *)
+val flavor : Bonsai.graph @ local -> Flavor.t Bonsai.t
 
 val set_flavor_within
   :  Flavor.t Bonsai.t
-  -> (local_ Bonsai.graph -> 'a Bonsai.t)
-  -> local_ Bonsai.graph
+  -> (Bonsai.graph @ local -> 'a Bonsai.t)
+  -> Bonsai.graph @ local
   -> 'a Bonsai.t
 
 (** A version of [set_flavor_within] that is specialized for the common "application" type *)
 val set_flavor_within_app
   :  Flavor.t Bonsai.t
-  -> (local_ Bonsai.graph -> view:View.t Bonsai.t * handler:'b Bonsai.t)
-  -> local_ Bonsai.graph
+  -> (Bonsai.graph @ local -> view:View.t Bonsai.t * handler:'b Bonsai.t)
+  -> Bonsai.graph @ local
   -> view:View.t Bonsai.t * handler:'b Bonsai.t
 
 module Vscode_dark : sig
@@ -295,17 +295,97 @@ module Flavor_name : sig
   val to_flavor : t -> Flavor.t
 end
 
-(** The name of the environment variable users set to choose their default color scheme. *)
+(** A user-defined theme, loaded from a sexp file by setting [BONSAI_TERM_COLOR_SCHEME] to
+    [(File /path/to/theme.sexp)]. The file contains a versioned sexp whose format is
+    stable and independent of this library's internal types. For example:
+
+    {v
+      (V1 (
+        (defaults_from Bluloco)
+        (base (Hex "#ffffff"))
+        (teal (Ansi_16 Cyan))))
+    v} *)
+module Theme_file : sig
+  module Color : sig
+    (** A color in a theme file: either [(Hex "#rrggbb")] (case-insensitive) or
+        [(Ansi_16 <name>)] using the [Ansi_16] constructor names. *)
+    type t =
+      | Hex of Rgb.t
+      | Ansi_16 of Ansi_16.t
+    [@@deriving sexp]
+
+    (** Maps a theme-file color onto the library's [Color_value.t]. *)
+    val to_color_value : t -> Color_value.t
+  end
+
+  module V1 : sig
+    type t =
+      { defaults_from : Flavor_name.t option
+      (** The flavor consulted for any unspecified field, named as accepted by
+          [Flavor_name.of_string] (e.g. [Mocha], [Bluloco]). *)
+      ; is_dark : bool option
+      ; rosewater : Color.t option
+      ; flamingo : Color.t option
+      ; pink : Color.t option
+      ; mauve : Color.t option
+      ; red : Color.t option
+      ; maroon : Color.t option
+      ; peach : Color.t option
+      ; yellow : Color.t option
+      ; green : Color.t option
+      ; teal : Color.t option
+      ; sky : Color.t option
+      ; sapphire : Color.t option
+      ; blue : Color.t option
+      ; lavender : Color.t option
+      ; text : Color.t option
+      ; subtext1 : Color.t option
+      ; subtext0 : Color.t option
+      ; overlay2 : Color.t option
+      ; overlay1 : Color.t option
+      ; overlay0 : Color.t option
+      ; surface2 : Color.t option
+      ; surface1 : Color.t option
+      ; surface0 : Color.t option
+      ; base : Color.t option
+      ; mantle : Color.t option
+      ; crust : Color.t option
+      }
+    [@@deriving sexp]
+  end
+
+  type t = V1 of V1.t [@@deriving sexp]
+
+  (** Resolves the theme to a [Flavor.t] by overlaying the specified fields on top of
+      [defaults_from]'s flavor. If [defaults_from] is absent, [is_dark] and every color
+      are required, and the error lists all missing fields. *)
+  val to_flavor : t -> Flavor.t Or_error.t
+end
+
+(** The name of the environment variable users set to choose their default color scheme.
+    The value may be a flavor name produced by [Flavor_name.to_string_hum], or
+    [(File /path/to/theme.sexp)] to load a [Theme_file]. *)
 val color_scheme_env_var_name : string
 
 (** Reads the [BONSAI_TERM_COLOR_SCHEME] environment variable and returns the
     corresponding [Flavor.t] if the value is one of the names produced by
-    [Flavor_name.to_string_hum]. *)
+    [Flavor_name.to_string_hum], or a successfully loaded [Theme_file] if the value has
+    the form [(File <path>)]. Any other value, and any failure to load a theme file, emits
+    a warning on stderr (once per process) and returns [None].
+
+    The environment variable is read -- and any theme file read and parsed -- at most once
+    per process; subsequent calls return the cached result without performing IO. (Use
+    [For_testing.reset] to clear the cache in tests.) *)
 val get_user_default_theme : unit -> Flavor.t option
 
-(** Like [get_user_default_theme], but returns a [Flavor_name.t] instead of [Flavor.t]. *)
+(** Like [get_user_default_theme], but returns a [Flavor_name.t] instead of [Flavor.t].
+    File-based themes have no [Flavor_name.t], so this returns [None] when the environment
+    variable has the [(File <path>)] form. *)
 val get_user_default_theme_name : unit -> Flavor_name.t option
 
 module For_testing : sig
-  val reset_emitted_env_var_warning : unit -> unit
+  (** Clears the once-per-process env-var resolution cache (so the next lookup re-reads
+      [BONSAI_TERM_COLOR_SCHEME] and any theme file) and the "already warned" flag (so a
+      subsequent invalid value warns again). *)
+  val reset : unit -> unit
 end

@@ -26,7 +26,7 @@ val get_clipboard_contents : Selection.t -> string list Or_error.t Deferred.t
     NOTE: [Selection.t] only works in OS's that distinguish between a primary clipboard
     and a clipboard selection. *)
 val copy_to_clipboard
-  :  local_ Bonsai.graph
+  :  Bonsai.graph @ local
   -> (Selection.t -> string -> unit Or_error.t Effect.t) Bonsai.t
 
 module Private : sig

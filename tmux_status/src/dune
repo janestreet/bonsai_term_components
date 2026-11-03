@@ -1,0 +1,11 @@
+(library
+ (name bonsai_term_tmux_status)
+ (public_name bonsai_term_components.tmux_status)
+ (libraries async bonsai bonsai_term core notty-community)
+ (preprocess
+  (pps ppx_jane bonsai.ppx_bonsai)))
+
+(env
+ (_
+  (env-vars
+   (OCAMLPARAM w=-46,keywords=5.2,_))))

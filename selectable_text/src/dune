@@ -1,0 +1,7 @@
+(library
+ (name bonsai_term_selectable_text)
+ (public_name bonsai_term_components.selectable_text)
+ (libraries bonsai_term bonsai_term_clipboard core core_kernel.reversed_list
+   uuseg.string)
+ (preprocess
+  (pps ppx_jane bonsai.ppx_bonsai)))

@@ -32,6 +32,13 @@ module Line_type : sig
   val vertical_left : t -> string
   val horizontal_down : t -> string
   val horizontal_up : t -> string
+  val cross : t -> string
+
+  (** [connector] returns the box-drawing character whose arms extend in the given
+      directions, e.g. all four directions for [cross] and up/down/right for
+      [vertical_right]. Returns [None] when no direction is set. Single-arm cells fall
+      back to the bar along the same axis. *)
+  val connector : t -> up:bool -> down:bool -> left:bool -> right:bool -> string option
 end
 
 (** [line_type] defaults to [Thin].
@@ -60,7 +67,7 @@ val view
   -> ?title:string (** Adds a title to the box with 1 space of left and right padding *)
   -> ?title_attrs:Attr.t list
   -> ?subtitle:string
-       (** Adds a subtitle under the title with 1 space of left and right padding *)
+       (** Adds a right-aligned subtitle with 1 space of left and right padding *)
   -> ?subtitle_attrs:Attr.t list
   -> ?attrs:Attr.t list
   -> View.t
@@ -83,7 +90,8 @@ val view'
   -> ?bottom_padding:int
        (** Adds padding to the bottom of the box. Padding is opaque and not transparent *)
   -> ?title:View.t (** Adds a title to the box. Should be 1 line width high *)
-  -> ?subtitle:View.t (** Adds a subtitle under the title. Should be 1 line width high *)
+  -> ?subtitle:View.t
+       (** Adds a right-aligned subtitle to the top border. Should be 1 line high *)
   -> ?attrs:Attr.t list
   -> View.t
   -> View.t

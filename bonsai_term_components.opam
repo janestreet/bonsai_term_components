@@ -26,12 +26,15 @@ depends: [
   "ppx_delta_types"
   "ppx_expect"
   "ppx_jane"
+  "ppx_pattern_bind"
   "sexplib"
   "tmux"
   "vec"
   "base64"           {>= "3.4.0"}
   "dune"             {>= "3.17.0"}
+  "notty-community"  {>= "0.2.4"}
   "react"
+  "uuseg"
 ]
 available: arch != "x86_32"
 conflicts: [

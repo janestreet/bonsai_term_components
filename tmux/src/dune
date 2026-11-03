@@ -6,4 +6,9 @@
    bonsai.kernel_components.effect_sequencer jane_term_types pending_or_error
    core_kernel.reversed_list tmux)
  (preprocess
-  (pps ppx_jane bonsai.ppx_bonsai ppx_delta_types)))
+  (pps ppx_jane bonsai.ppx_bonsai ppx_pattern_bind ppx_delta_types)))
+
+(env
+ (_
+  (env-vars
+   (OCAMLPARAM w=-46,keywords=5.2,_))))

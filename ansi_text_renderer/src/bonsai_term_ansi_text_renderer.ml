@@ -113,7 +113,18 @@ let string_display_width (s : string) : int =
 ;;
 
 (* Convert ansi_text to bonsai_term View with optional Catppuccin theming *)
-let render ?bg ?flavor ?(fill_width = Fill_width.No) (ansi_text : Ansi_text.t) : View.t =
+(* Groups the parsed [ansi_text] into lines, building each styled run with [make_text].
+   [render] uses this with [View.text]; [to_lines_of_segments] uses it to recover the
+   [(string, attrs)] runs so callers (e.g. selectable code blocks) can re-render them. *)
+let to_lines_generic
+  (type a)
+  ~(make_text : Attr.t list -> string -> a)
+  ?bg
+  ?flavor
+  ?(fill_width = Fill_width.No)
+  (ansi_text : Ansi_text.t)
+  : a list list
+  =
   (* First, we need to process the ansi_text and group elements by lines *)
   let with_bg attrs =
     match #(bg, flavor) with
@@ -130,7 +141,7 @@ let render ?bg ?flavor ?(fill_width = Fill_width.No) (ansi_text : Ansi_text.t) :
       then (
         let padding_width = fill_width - current_width in
         let padding = String.make padding_width ' ' in
-        let padding_view = View.text ~attrs:(with_bg current_attrs) padding in
+        let padding_view = make_text (with_bg current_attrs) padding in
         line @ [ padding_view ])
       else line
   in
@@ -156,7 +167,7 @@ let render ?bg ?flavor ?(fill_width = Fill_width.No) (ansi_text : Ansi_text.t) :
             if String.is_empty single_part
             then process_elements rest current_attrs acc_lines current_line current_width
             else (
-              let text_view = View.text ~attrs:(with_bg current_attrs) single_part in
+              let text_view = make_text (with_bg current_attrs) single_part in
               let new_width = current_width + string_display_width single_part in
               process_elements
                 rest
@@ -168,8 +179,8 @@ let render ?bg ?flavor ?(fill_width = Fill_width.No) (ansi_text : Ansi_text.t) :
             (* Text contains newlines *)
             let first_text_view =
               if String.is_empty first_part
-              then View.text ~attrs:(with_bg current_attrs) ""
-              else View.text ~attrs:(with_bg current_attrs) first_part
+              then make_text (with_bg current_attrs) ""
+              else make_text (with_bg current_attrs) first_part
             in
             let first_part_width = current_width + string_display_width first_part in
             let completed_first_line =
@@ -185,7 +196,7 @@ let render ?bg ?flavor ?(fill_width = Fill_width.No) (ansi_text : Ansi_text.t) :
             let middle_line_views =
               List.map middle_parts ~f:(fun part ->
                 let part_width = string_display_width part in
-                let line = [ View.text ~attrs:(with_bg current_attrs) part ] in
+                let line = [ make_text (with_bg current_attrs) part ] in
                 commit_line line current_attrs part_width)
             in
             (* Handle the last part - if it's empty, it means we had a trailing newline *)
@@ -193,7 +204,7 @@ let render ?bg ?flavor ?(fill_width = Fill_width.No) (ansi_text : Ansi_text.t) :
               if String.is_empty last_part
               then [], 0
               else
-                ( [ View.text ~attrs:(with_bg current_attrs) last_part ]
+                ( [ make_text (with_bg current_attrs) last_part ]
                 , string_display_width last_part )
             in
             let new_acc_lines =
@@ -207,14 +218,45 @@ let render ?bg ?flavor ?(fill_width = Fill_width.No) (ansi_text : Ansi_text.t) :
          (* Skip control sequences for now *)
          process_elements rest current_attrs acc_lines current_line current_width)
   in
-  let lines = process_elements ansi_text [] [] [] 0 in
+  process_elements ansi_text [] [] [] 0
+;;
+
+let default_fg flavor =
+  Option.map flavor ~f:(fun flavor -> Bonsai_term_color_scheme.color ~flavor Text)
+;;
+
+let render ?bg ?flavor ?fill_width (ansi_text : Ansi_text.t) : View.t =
+  let lines =
+    to_lines_generic
+      ~make_text:(fun attrs s -> View.text ~attrs s)
+      ?bg
+      ?flavor
+      ?fill_width
+      ansi_text
+  in
   (* Convert each line (list of views) to a single view using hcat, then combine all lines
      with vcat *)
   let line_views = List.map lines ~f:(fun line_elements -> View.hcat line_elements) in
   (* Set a default fg color so that if text has no ansi color specified, we still give it
      a reasonable default color *)
-  let default_fg =
-    Option.map flavor ~f:(fun flavor -> Bonsai_term_color_scheme.color ~flavor Text)
+  View.vcat line_views |> View.with_colors' ?fg:(default_fg flavor)
+;;
+
+let to_lines_of_segments ?bg ?flavor ?fill_width (ansi_text : Ansi_text.t)
+  : (string * Attr.t list) list list
+  =
+  (* Bake the default foreground color in as a base attribute so runs without an explicit
+     color match what [render] achieves with [with_colors']; an explicit fg in [attrs]
+     still wins because it is applied later. *)
+  let default_prefix =
+    match default_fg flavor with
+    | Some fg -> [ Attr.fg fg ]
+    | None -> []
   in
-  View.vcat line_views |> View.with_colors' ?fg:default_fg
+  to_lines_generic
+    ~make_text:(fun attrs s -> s, default_prefix @ attrs)
+    ?bg
+    ?flavor
+    ?fill_width
+    ansi_text
 ;;

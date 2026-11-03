@@ -21,7 +21,6 @@ let component handler (local_ _graph)
   let handler =
     let%arr handler in
     fun (event : Event.t) ->
-      let handler event = Captured_or_ignored.capture (handler event) in
       match event with
       | Key_press { key = ASCII 'j'; mods = [] }
       | Key_press { key = Arrow `Down; mods = [] }

@@ -30,7 +30,15 @@ module Real_implementation : S = struct
   type t = Tmux.t
 
   let create ?extra_args ?env ?mouse ?working_dir ~width ~height ~command () =
-    Tmux.create ?env ?extra_args ?mouse ?working_dir ~size:{ width; height } ~command ()
+    Tmux.create
+      ?env
+      ?extra_args
+      ?mouse
+      ?working_dir
+      ~support_hyperlinks:false
+      ~size:{ width; height }
+      ~command
+      ()
   ;;
 
   let attach session_id = Tmux.attach session_id

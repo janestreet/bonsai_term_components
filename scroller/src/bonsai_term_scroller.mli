@@ -23,7 +23,7 @@ module Scroll_position : sig
     | Bottom
     | Percentage of Percent.t
     | All_visible
-  [@@deriving sexp_of]
+  [@@deriving sexp_of, equal]
 end
 
 type t =
@@ -51,7 +51,7 @@ val component
   -> crop_width_if_too_big:[ `No | `Yes ]
   -> dimensions:Dimensions.t Bonsai.t
   -> View.t Bonsai.t
-  -> local_ Bonsai.graph
+  -> Bonsai.graph @ local
   -> t Bonsai.t
 
 module Scrollbar : sig
